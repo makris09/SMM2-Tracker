@@ -1,0 +1,59 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SMM2 통합 오버레이</title>
+<style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}#stage{position:absolute;width:1920px;height:1080px;transform-origin:top left;overflow:hidden}iframe{position:absolute;border:0;background:transparent;pointer-events:none}</style></head>
+<body><main id="stage" aria-label="1920×1080 통합 오버레이"></main><script>
+const stage=document.getElementById('stage'),frames=new Map(),demo=new URLSearchParams(location.search).get('demo')==='1';
+// Share one font resource across all metric frames for this overlay.
+const metricDocument=__METRIC_DOCUMENT__.replace(/data:font\/ttf;base64,([A-Za-z0-9+/=]+)/,(_,encoded)=>{
+ const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+ return URL.createObjectURL(new Blob([bytes],{type:'font/ttf'}));
+});
+const kinds=['time','code','clears','deaths','title','creator','status','mode','attempt','lives','note','source'].map(x=>'course-'+x);
+let latest=null,connected=false,canvasWidth=1920,canvasHeight=1080;
+function resize(){const scale=Math.min(innerWidth/canvasWidth,innerHeight/canvasHeight);stage.style.width=canvasWidth+'px';stage.style.height=canvasHeight+'px';stage.style.transform='scale('+scale+')';stage.style.left=(innerWidth-canvasWidth*scale)/2+'px';stage.style.top=(innerHeight-canvasHeight*scale)/2+'px'}
+addEventListener('resize',resize);resize();
+// Codes and times have a reserved single-line width, independent of their value.
+function singleLine(item){return item.Kind==='course-code'||item.Kind==='course-time'}
+function place(frame,item){
+ const width=Math.min(canvasWidth,item.AutoSize&&Number(frame.dataset.measuredWidth)||item.Width),height=Math.min(canvasHeight,item.AutoSize&&Number(frame.dataset.measuredHeight)||item.Height);
+ // Reserve the full box at canvas edges so counters and codes remain visible.
+ const left=Math.max(0,Math.min(item.X,canvasWidth-(singleLine(item)?width:16)));
+ const top=Math.max(0,Math.min(item.Y,canvasHeight-16));
+ Object.assign(frame.style,{left:left+'px',top:top+'px',width:Math.min(width,canvasWidth-left)+'px',height:Math.min(height,canvasHeight-top)+'px'});
+}
+addEventListener('message',event=>{
+ if(event.origin!==location.origin||!event.data||event.data.type!=='metric-size')return;
+ for(const [id,frame] of frames){
+  if(event.source!==frame.contentWindow)continue;
+  const item=latest&&latest.OverlayLayout.find(x=>x.Id===id);if(!item||!item.AutoSize)return;
+  const w=event.data.width,h=event.data.height;if(!Number.isFinite(w)||!Number.isFinite(h)||w<16||h<16)return;
+  frame.dataset.measuredWidth=String(Math.min(canvasWidth,w));frame.dataset.measuredHeight=String(Math.min(canvasHeight,h));place(frame,item);
+ }
+});
+function send(frame){if(latest)frame.contentWindow.postMessage({type:'course-state',state:latest,connected},location.origin)}
+function renderLayout(data){
+ latest=demo?{...data,Pending:false,Tracking:false,IsRunning:false,IsCourseActive:true,IsEndless:true,EndlessClearsKnown:true,EndlessClears:50,EndlessLives:9,Activity:'플레이 중',Source:'예시 캡처보드',Error:'',Course:{Id:'demo',Title:'맵 제목 미리보기',Code:'ABC-123-XYZ',Creator:'Mario',Deaths:8,Lives:9,ElapsedSeconds:754,Attempt:1,Mode:'어마챌'}}:data;
+ canvasWidth=Math.max(320,Math.min(7680,Number(data.OverlayWidth)||1920));canvasHeight=Math.max(180,Math.min(4320,Number(data.OverlayHeight)||1080));resize();
+ connected=true;const seen=new Set();
+ for(const item of (data.OverlayLayout||[]).slice(0,30)){
+  if(!item||typeof item.Id!=='string'||!kinds.includes(item.Kind)||seen.has(item.Id))continue;
+  if(![item.X,item.Y,item.Width,item.Height,item.FontPoints].every(Number.isFinite))continue;
+  seen.add(item.Id);let frame=frames.get(item.Id);
+  const options=new URLSearchParams({kind:item.Kind,embedded:'1',pt:item.FontPoints,center:item.Center?'1':'0',auto:item.AutoSize?'1':'0',maxw:singleLine(item)?canvasWidth:Math.max(16,canvasWidth-Math.max(0,item.X))}).toString();
+  if(!frame){frame=document.createElement('iframe');frame.title=item.Kind;frame.dataset.id=item.Id;frame.onload=()=>send(frame);frames.set(item.Id,frame);stage.appendChild(frame)}
+  if(frame.dataset.options!==options){
+   delete frame.dataset.measuredWidth;delete frame.dataset.measuredHeight;
+   frame.dataset.options=options;
+   frame.srcdoc=metricDocument.replace('__FRAME_OPTIONS__',options);
+  }
+  place(frame,item);
+  // DOM order is layer order. Moving an existing frame would reload it in some OBS versions.
+  frame.style.zIndex=String(seen.size);send(frame);
+ }
+ for(const [id,frame] of frames)if(!seen.has(id)){frame.remove();frames.delete(id)}
+}
+async function poll(){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),2500);
+ try{const response=await fetch('/api/course-state',{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('state');renderLayout(await response.json())}
+ catch{connected=false;for(const frame of frames.values())send(frame)}
+ finally{clearTimeout(timeout);setTimeout(poll,500)}
+}poll();
+</script></body></html>

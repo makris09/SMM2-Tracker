@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ko" data-options="__FRAME_OPTIONS__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SMM2 개별 브라우저 오버레이</title>
+<style>
+@font-face{font-family:NotoSansKR;src:url(data:font/ttf;base64,__OVERLAY_FONT__) format('truetype');font-display:swap;font-weight:700}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+body{font-family:NotoSansKR,"Malgun Gothic",sans-serif;font-weight:700;font-variant-numeric:tabular-nums;font-kerning:none;font-variant-ligatures:none;letter-spacing:.02em;color:#fff;paint-order:stroke fill;text-shadow:none;text-rendering:auto}
+[hidden]{display:none!important}
+.metric{position:absolute;top:8px;left:8px;max-width:calc(100vw - 16px);padding:8px 12px;background:transparent}
+.metric{--slide-x:-72px;--slide-y:0px;opacity:1;transform:translate(0,0);transition:opacity .45s ease,transform .45s cubic-bezier(.22,.68,.25,1);will-change:opacity,transform}
+.metric[data-direction="right"]{--slide-x:72px;--slide-y:0px}
+.metric[data-direction="up"]{--slide-x:0px;--slide-y:-72px}
+.metric[data-direction="down"]{--slide-x:0px;--slide-y:72px}
+.metric[data-visible="false"]{opacity:0;transform:translate(var(--slide-x),var(--slide-y));pointer-events:none}
+.metric-value{-webkit-text-stroke:clamp(2px,.067em,5px) #000;font-size:64px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:0;padding:3px;white-space:nowrap}
+.metric-demo{font-size:15px;margin-top:5px}
+.metric[data-kind="course-code"] .metric-value{font-size:54px}
+.metric[data-kind="course-title"] .metric-value,.metric[data-kind="course-creator"] .metric-value,.metric[data-kind="course-status"] .metric-value,.metric[data-kind="course-mode"] .metric-value,.metric[data-kind="course-note"] .metric-value,.metric[data-kind="course-source"] .metric-value{font-size:34px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:600px){.metric{padding:8px}.metric-value{font-size:clamp(30px,10vw,64px)}.metric[data-kind="course-code"] .metric-value{font-size:clamp(26px,8vw,54px)}}
+.metric[data-direction="fade"],.metric[data-direction="none"]{--slide-x:0px;--slide-y:0px}
+.metric[data-direction="none"]{transition:none!important}
+.metric{top:0;left:0;max-width:none;width:max-content;padding:8px}
+.metric-value{display:flex;align-items:center;gap:.16em}
+.metric-character{display:inline-block;width:.62em;text-align:center}
+.metric[data-kind="course-code"] .metric-character{width:.68em}
+.metric[data-kind="course-code"] .wide-letter{width:.98em}
+.metric[data-kind="course-code"] .separator{width:.42em}
+.metric[data-kind="course-time"] .metric-character{width:.61em}
+.metric[data-kind="course-time"] .separator{width:.34em}
+.metric-value::before{content:'';display:none;width:.85em;height:.85em;flex-shrink:0;background-size:contain;background-repeat:no-repeat;background-position:center}
+.metric[data-kind="course-deaths"] .metric-value::before{display:block;image-rendering:pixelated;background-size:114.285714% 114.285714%;background-image:url("data:image/png;base64,__MARIO_DEATH__")}
+.metric[data-kind="course-deaths"] .metric-value::after{content:'X';order:-1;font-size:.65em;-webkit-text-stroke:clamp(2px,.067em,5px) #000}
+.metric[data-kind="course-deaths"] .metric-value::before{order:-2;align-self:baseline;width:calc(.768em + clamp(2px,.067em,5px));height:calc(.768em + clamp(2px,.067em,5px));position:relative;top:calc(.014em + clamp(1px,.0335em,2.5px))}
+.metric[data-kind="course-deaths"] .metric-value>span{align-self:baseline}
+#anchor{position:absolute;inset:0}
+body[data-center="true"] #anchor{display:flex;align-items:flex-start;justify-content:center}
+body[data-center="true"] .metric{position:relative;flex-shrink:0}
+body[data-auto="true"] #anchor{justify-content:flex-start}
+body[data-auto="true"] .metric-value{white-space:normal;overflow-wrap:anywhere}
+</style></head><body>
+<div id="anchor"><main id="root" class="metric" data-visible="false"><div class="metric-value" id="value">—</div><div class="metric-demo" id="demo" hidden>예시 데이터 · 실제 추적값 아님</div></main></div>
+<script>
+const $=id=>document.getElementById(id);
+const params=new URLSearchParams(document.documentElement.dataset.options || location.search);
+document.body.dataset.center=String(params.get('center')==='1');
+document.body.dataset.auto=String(params.get('auto')==='1');
+if(params.get('auto')==='1')$('root').style.maxWidth=Math.max(16,Number(params.get('maxw'))||1920)+'px';
+function reportSize(){
+ if(params.get('embedded')!=='1'||params.get('auto')!=='1'||$('root').hidden||$('root').dataset.visible!=='true')return;
+ parent.postMessage({type:'metric-size',width:Math.ceil($('root').scrollWidth),height:Math.ceil($('root').scrollHeight)},new URL(document.baseURI).origin);
+}
+const labels={'course-time':'현재 맵 플레이 시간','course-code':'현재 맵 코드','course-clears':'어마챌 클리어 수','course-deaths':'현재 맵 사망 횟수','course-title':'맵 제목','course-creator':'만든 사람','course-status':'현재 상태','course-mode':'게임 모드','course-attempt':'플레이 회차','course-lives':'목숨','course-note':'인식 안내','course-source':'영상 소스'};
+const key=params.get('kind') || location.pathname.split('/').pop().replace('.html','');
+// Object.hasOwn is unavailable in older OBS CEF versions.
+const valid=Object.prototype.hasOwnProperty.call(labels,key),demo=params.get('demo')==='1';
+const mapScoped=['course-time','course-code','course-deaths','course-title','course-creator'].indexOf(key)>=0;
+let state=null,received=0,connected=false,lastSeconds=0;
+function fitText(){
+ const points=Number(params.get('pt')||(state&&state.OverlayFontPoints&&state.OverlayFontPoints[key])||0);
+ const el=$('value');
+ // Content changes must not rescale the font or recenter the first character.
+ const px=points>0?points*96/72:64;
+ el.style.fontSize=px+'px';
+ const columns={'course-time':12,'course-code':18,'course-deaths':10,'course-clears':10,'course-lives':10,'course-attempt':14};
+ const width=(columns[key]||32)*px*(columns[key] ? .62 : .5)+(key==='course-deaths'?1.55*px+Math.min(5,Math.max(2,.067*px)):0)+22;
+ $('root').style.width=params.get('auto')==='1'?'max-content':width+'px';
+ if(params.get('center')==='1'&&params.get('auto')!=='1'){
+  $('root').style.maxWidth='100%';
+  const height=px*1.15+22;
+  $('root').style.marginTop=Math.max(0,(innerHeight-height)/2)+'px';
+ }
+}
+window.addEventListener('resize',fitText);
+if(document.fonts)document.fonts.ready.then(()=>{fitText();reportSize()});
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(reportSize).observe($('root'));
+$('root').dataset.kind=key;
+$('root').ariaLabel=labels[key]||'지원하지 않는 오버레이';
+$('demo').hidden=!demo;
+if(!mapScoped)$('root').dataset.visible='true';
+if(key==='course-clears'||key==='course-lives'||key==='course-note')$('root').hidden=true;
+function setCounter(value){
+ const output=$('value'), text=String(value);
+ if(output.textContent===text)return;
+ const run=document.createElement('span');
+ for(const char of text){
+  const cell=document.createElement('span');
+  if(/[0-9A-Z:-]/i.test(char))cell.className='metric-character';
+  if(char===':'||char==='-')cell.className+=' separator';
+  if(char==='W')cell.className+=' wide-letter';
+  cell.textContent=char;
+  run.appendChild(cell);
+ }
+ output.textContent='';
+ output.appendChild(run);
+}
+function duration(seconds){const n=Math.max(0,Math.floor(seconds||0));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':')}
+function render(data){
+ state=data;received=performance.now();connected=true;const c=data.Course;
+ const direction=data.OverlayDirections&&data.OverlayDirections[key];
+ const initializing=$('root').dataset.visible!=='true'&&$('root').dataset.direction!==direction;
+ if(initializing)$('root').style.transition='none';
+ $('root').dataset.direction=['left','right','up','down','fade','none'].indexOf(direction)>=0?direction:'left';
+ if(initializing){void $('root').offsetWidth;$('root').style.transition='';}
+ const showMap=!!c&&(demo||data.IsCourseActive===true);
+ // Keep the last visible text during the exit transition. History stays on the server.
+ void $('root').offsetWidth;
+ $('root').dataset.visible=(!mapScoped||showMap)?'true':'false';
+ if(mapScoped&&!showMap)return;
+ // Always accept authoritative elapsed time, including snapshots with an old video frame.
+ lastSeconds=c?Number(c.ElapsedSeconds)||0:0;
+ $('root').hidden=(key==='course-clears'||key==='course-lives')&&!data.IsEndless;
+ if(key==='course-code')setCounter(c&&c.Code||'--- --- ---');
+ if(key==='course-deaths')setCounter(c?c.Deaths:'—');
+ if(key==='course-clears')setCounter(data.EndlessClearsKnown===false||data.EndlessClears==null?'—':data.EndlessClears+'클');
+ if(key==='course-title')$('value').textContent=c&&(c.Title||c.DisplayTitle)||'시작 화면 대기';
+ if(key==='course-creator')$('value').textContent=c&&c.Creator||'만든 사람 미확인';
+ if(key==='course-mode')$('value').textContent=data.IsEndless?'어마챌':(c&&c.Mode||'일반 / 코스 대기');
+ if(key==='course-attempt')setCounter(c?(c.Attempt||1)+'회차':'—');
+ if(key==='course-lives')setCounter(data.EndlessLives!=null?data.EndlessLives:(demo&&c&&c.Lives!=null?c.Lives:'—'));
+ if(key==='course-source')$('value').textContent=data.Source||'영상 소스 연결 대기';
+ tick();
+ fitText();
+ reportSize();
+}
+function tick(){
+ const since=state?(performance.now()-received)/1000:0;
+ const rawAge=state&&state.LastFrameAt?(Date.parse(state.ServerTime)-Date.parse(state.LastFrameAt))/1000:Infinity;
+ const frameAge=Number.isFinite(rawAge)?Math.max(0,rawAge):Infinity;
+ const freshWindow=Math.max(3,(state&&state.IntervalMs||500)/1000*2+1);
+ const fresh=connected&&frameAge+since<freshWindow;
+ const warning=!connected?'서버 연결 확인':state&&state.Tracking&&!fresh?'영상 연결 확인':'';
+ $('root').dataset.connection=warning?'waiting':'live';
+ $('root').title=demo?'예시 데이터 · 실제 추적값 아님':warning;
+ if(!state){if(key==='course-status')$('value').textContent=warning||'추적 대기';return}
+ if(mapScoped&&$('root').dataset.visible==='false')return;
+ if(key==='course-time'){
+  // Interpolate only fresh running samples. Disconnects keep the last displayed value.
+  if(connected&&state.Tracking&&state.IsRunning&&!state.Pending&&state.Course){
+   const extra=Math.min(since,Math.max(0,freshWindow-frameAge));
+   lastSeconds=(Number(state.Course.ElapsedSeconds)||0)+extra;
+  }
+  setCounter(duration(lastSeconds));
+ }
+ if(key==='course-status')$('value').textContent=(!demo&&warning)||state.Activity||'추적 대기';
+ if(key==='course-note'){
+  const note=state.Error||state.ClearOcrError||(!demo&&warning)||'';
+  $('value').textContent=note;$('root').hidden=!note;
+ }
+}
+async function poll(){
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),2500);
+ try{const r=await fetch('/api/course-state',{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error();render(await r.json())}
+ catch{connected=false;tick()}
+ finally{clearTimeout(timeout);setTimeout(poll,500)}
+}
+if(valid){
+ if(demo)render({Tracking:false,IsRunning:false,IsEndless:true,EndlessClears:50,Activity:'플레이 중',Source:'캡처보드 · 화면 예시',Error:'인식 안내 예시',Course:{Title:'15 double shelljumps',Code:'QDN-363-HMF',Creator:'lio3527',Mode:'어마챌',Attempt:1,Deaths:8,Lives:9,ElapsedSeconds:754}});
+ else if(params.get('embedded')==='1')window.addEventListener('message',event=>{
+  if(event.origin===new URL(document.baseURI).origin&&event.source===parent&&event.data&&event.data.type==='course-state'){
+   if(event.data.connected===false){connected=false;tick();}else render(event.data.state);
+  }
+ });
+ else poll();
+ setInterval(tick,100);
+}
+</script></body></html>
