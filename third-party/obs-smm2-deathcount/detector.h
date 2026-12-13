@@ -1,8 +1,8 @@
 // SMM2 데스카운트 판정 코어 (OBS 비의존, C++17).
-// 기준 구현: tools/detector.py. 규칙과 수치는 그대로 옮겼다(측정 근거 docs/REPORT.md).
+// 트래커에서는 tracker_bridge.cpp가 캡처 간격에 맞춰 탐색 범위를 정한다.
 //
-// 쓰는 법: 1920x1080 프레임을 2프레임 간격(30Hz)으로 push()한다. 판정이 정해지면 events()에 쌓인다.
-// 전환 하나의 판정은 페이드 인 뒤 최대 46표본(약 1.5초) 늦게 나온다. 스트림 끝에서는 finish()를 부른다.
+// 1920x1080 프레임을 push()하고 take_events()에서 결과를 가져온다.
+// 암전 직후부터 lookahead 표본 안에서 판정한다. 스트림 끝에서는 finish()를 부른다.
 #pragma once
 #include <cstdint>
 #include <deque>
@@ -17,22 +17,25 @@ const char *kind_name(Kind k);
 
 struct Event {
     Kind kind;
-    int64_t black_frame;   // 검은 화면이 시작된 표본의 프레임 번호
-    int64_t black_len;     // 검은 화면 길이(프레임, 표본 간격 2 기준)
+    int64_t black_frame;   // 암전 시작 시각. 트래커는 100ns 단위로 넘긴다.
+    int64_t black_len;     // 암전 시작부터 첫 밝은 표본까지의 간격
     int64_t pre_frame, post_frame;
-    bool has_diff_prev;    double diff_prev;   // 직전과 직후 HUD 불일치
-    bool has_diff_start;   double diff_start;  // 코스 시작 기준 HUD와 직후 HUD 불일치
+    bool has_diff_prev;
+    double diff_prev;      // 직전과 직후 HUD 불일치
+    bool has_diff_start;
+    double diff_start;     // 코스 시작 기준 HUD와 직후 HUD 불일치
     int course_count;      // 이 사건 뒤 맵별 횟수
     int total_count;       // 이 사건 뒤 전체 누적
+    int wait_samples;      // 암전 뒤 첫 표본부터 판정 시점까지 지난 표본 간격 수
+    bool fallback;         // 안정된 HUD가 없어 대체 표본을 선택함
 };
 
 // HUD 영역(1080p 기준)과 판정 상수. detector.py와 같아야 한다.
 constexpr int ROI_X0 = 1500, ROI_Y0 = 20, ROI_X1 = 1920, ROI_Y1 = 130;
 constexpr int ROI_W = ROI_X1 - ROI_X0, ROI_H = ROI_Y1 - ROI_Y0;
 constexpr double DARK_TOP = 24.0, STABLE = 1.0, DIFF = 0.03, REF_SAME = 0.03;
-constexpr int LOOKAHEAD = 45;   // 직후 HUD를 찾는 표본 수(2프레임 간격이면 90프레임)
+constexpr int LOOKAHEAD = 45;   // 암전 직후부터 기준 비교까지 쓰는 전체 표본 수
 constexpr int POST_WIN = 8;     // 직후 표본 뒤로 더 보는 표본 수(기준 HUD 비교 최소값)
-constexpr int HISTORY = 400;    // 직전 화면을 찾으려고 남겨 두는 과거 표본 수
 
 struct Box { int y0, y1, x0, x1; };  // 끝은 미포함(파이썬 슬라이스와 같음)
 using Mask = std::vector<uint8_t>;   // ROI_W*ROI_H, 0/1
@@ -58,10 +61,13 @@ Diff hud_diff(const Mask *pre, const Mask &post);
 class Detector {
 public:
     Detector(int lookahead = LOOKAHEAD, int post_window = POST_WIN) : lookahead_(lookahead), post_window_(post_window) {}
+    void set_windows(int lookahead, int post_window) {
+        lookahead_ = lookahead;
+        post_window_ = post_window;
+    }
     void push(Sample s);
     void finish();                         // 스트림 끝: 남은 판정을 파이썬과 같게 마무리
     std::vector<Event> take_events();      // 새로 나온 사건을 꺼냄
-    const std::vector<Event> &all_events() const { return all_; }
     int course() const { return course_; }
     int total() const { return total_; }
     int course_at_end() const { return course_at_end_; }  // 마지막 「코스 끝」 직전의 맵별 횟수(Session이 엔드리스 재도전에 씀)
@@ -73,19 +79,20 @@ private:
     bool dark(int64_t k) const;
     bool steady(int64_t a, int64_t b) const;
     bool has_hud(int64_t k) const;
+    int64_t fallback(int64_t lo, int64_t hi, bool before) const;
     const Sample &at(int64_t k) const { return rows_[size_t(k - base_)]; }
     int64_t n() const { return base_ + int64_t(rows_.size()); }
 
     int lookahead_, post_window_;
     std::deque<Sample> rows_;
     int64_t base_ = 0;     // rows_[0]의 전체 순번
-    int64_t i_ = 0;        // 파이썬 루프의 i
+    int64_t i_ = 0;        // 다음 판정의 시작 위치
     std::unique_ptr<Mask> ref_;
-    // ref_가 확실한가. 코스 중간부터 봐서 재시작 직후 HUD를 후보로 둔 것은 다음 재시작이 같아야 확정한다(detector.py와 같음).
+    // 코스 도중에 추적을 시작했다면 다음 재시작의 HUD가 후보와 일치할 때 확정한다.
     bool ref_sure_ = false;
     int course_ = 0, total_ = 0, course_at_end_ = 0;
     bool done_ = false;
-    std::vector<Event> pending_, all_;
+    std::vector<Event> pending_;
 };
 
 }  // namespace dc

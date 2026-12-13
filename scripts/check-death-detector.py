@@ -1,6 +1,8 @@
-"""Count HUD restart events in saved, timestamped replay frames."""
+"""Inspect the native HUD alone. Use --video-replay for the full tracker."""
 from ctypes import CDLL, c_int, c_int64, c_void_p
+from math import isfinite
 from pathlib import Path
+from statistics import median_high
 import sys
 
 from PIL import Image
@@ -15,22 +17,34 @@ detector.dc_push.argtypes = [c_void_p, c_void_p, c_int64]
 detector.dc_push.restype = c_int
 detector.dc_take_restart.argtypes = [c_void_p]
 detector.dc_take_restart.restype = c_int64
-frames = sorted(Path(sys.argv[1]).glob("*.jpg"))
+if len(sys.argv) != 2:
+    raise SystemExit("Usage: check-death-detector.py <timestamped-jpegs>")
+
+frames = sorted(
+    (float(path.stem), path)
+    for path in Path(sys.argv[1]).iterdir()
+    if path.suffix.lower() in {".jpg", ".jpeg"}
+)
 if len(frames) < 2:
-    raise ValueError("Expected timestamped JPG replay frames.")
-interval = round((float(frames[1].stem) - float(frames[0].stem)) * 1000)
+    raise ValueError("Expected at least two timestamped JPEG frames.")
+if any(not isfinite(t) or t < 0 for t, _ in frames):
+    raise ValueError("Timestamps must be finite, non-negative seconds.")
+gaps = [b[0] - a[0] for a, b in zip(frames, frames[1:])]
+if min(gaps) <= 0:
+    raise ValueError("Duplicate timestamps in replay frames.")
+interval = max(1, min(10000, round(median_high(gaps) * 1000)))
 handle = detector.dc_create(interval)
 if not handle:
     raise RuntimeError("Could not initialize the death detector.")
 count = 0
 try:
-    for frame in frames:
+    for seconds, frame in frames:
         with Image.open(frame) as image:
             pixels = image.resize((1920, 1080)).convert("RGBA").tobytes("raw", "BGRA")
-        if not detector.dc_push(handle, pixels, round(float(frame.stem) * 1000) + 1):
+        if not detector.dc_push(handle, pixels, round(seconds * 10_000_000) + 1):
             raise RuntimeError(f"Could not process {frame}.")
         while event := detector.dc_take_restart(handle):
-            print(f"Restart at {(event - 1) / 1000:.3f}s")
+            print(f"Restart at {(event - 1) / 10_000_000:.3f}s")
             count += 1
 finally:
     detector.dc_destroy(handle)
