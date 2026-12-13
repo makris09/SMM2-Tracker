@@ -229,6 +229,18 @@ public partial class MainWindow
         preview["RecentRuns"] = JsonSerializer.SerializeToNode(new[] { previewRun, new Models.CourseRun { Code = "123-456-789", Title = "시계탑의 비밀", Attempt = 1, Deaths = 2, ElapsedSeconds = 472, ClearedAt = DateTimeOffset.Now } });
         preview["Tracking"] = true; preview["IsCourseActive"] = true;
         preview["Source"] = "캡처보드"; preview["Detected"] = "플레이 중";
+        var readingRun = previewRun.Copy();
+        readingRun.Title = readingRun.Creator = "";
+        readingRun.NamesPending = true;
+        preview["Course"] = JsonSerializer.SerializeToNode(readingRun);
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
+        Check("dashboardWaitingForNames", CourseLiveTitle.Text == "제목 확인 중…" &&
+            CourseCreator.Text == "제작자 확인 중…" && CourseCode.Text == previewRun.Code);
+        readingRun.NamesPending = false;
+        preview["Course"] = JsonSerializer.SerializeToNode(readingRun);
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
+        Check("dashboardNamesUnavailable", CourseLiveTitle.Text == "제목 미확인" && CourseCreator.Text == "제작자 미확인");
+        preview["Course"] = JsonSerializer.SerializeToNode(previewRun);
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         Check("activeDashboardFields", CourseLiveTitle.Text == previewRun.Title && CourseCode.Text == previewRun.Code &&
             CourseCreator.Text.Contains(previewRun.Creator) && CourseTime.Text == "00:12:34" && CourseAttempt.Text == "2" && CourseDeaths.Text == "3" &&
@@ -297,6 +309,18 @@ public partial class MainWindow
         Check("compactIconsKeepNamesAndCapture", Navigation.Width == 64 && CompactCapture.IsVisible &&
             !SidebarDetails.IsVisible && GameButton.ToolTip?.ToString() == "게임 정보" && SidebarCaptureButton.IsVisible);
         var languages = CourseLanguagesInput.Text;
+        Check("wizulStartsOnForNewSettings", UseWizulInput.IsChecked == true && CourseOptions().UseWizul);
+        var oldOptions = ReadSavedOptions("""{"Languages":"eng","CaptureIntervalMs":250}""");
+        Check("wizulEnabledOnUpgrade", oldOptions.UseWizul && oldOptions.Languages == "eng" &&
+            oldOptions.CaptureIntervalMs == 250);
+        Check("wizulKeepsExplicitChoices", !ReadSavedOptions("""{"UseWizul":false}""").UseWizul &&
+            ReadSavedOptions("""{"UseWizul":true}""").UseWizul);
+        UseWizulInput.IsChecked = false;
+        UseWizulInput.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        Check("wizulOptOutSaved", !StoredOptions().UseWizul);
+        UseWizulInput.IsChecked = true;
+        UseWizulInput.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        Check("wizulOptInSaved", StoredOptions().UseWizul);
         CourseLanguagesInput.Text = "eng";
         Game_Click(this, new RoutedEventArgs());
         Check("leavingSettingsSavesThem", JsonSerializer.Deserialize<Models.CourseConnectionSettings>(

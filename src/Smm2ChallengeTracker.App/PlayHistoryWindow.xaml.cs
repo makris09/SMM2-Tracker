@@ -55,8 +55,10 @@ public partial class PlayHistoryWindow : UserControl
         {
             var code = run.Code.ToUpperInvariant().Replace('O', '0').Replace('I', '1');
             var mode = run.PlayedInEndless ? "어마챌" : run.Mode;
-            var title = string.IsNullOrWhiteSpace(run.Title) ? "제목 미확인" : run.Title;
-            var creator = string.IsNullOrWhiteSpace(run.Creator) ? "—" : run.Creator;
+            var title = run.Title;
+            var creator = run.Creator;
+            if (string.IsNullOrWhiteSpace(title)) title = run.NamesPending ? "제목 확인 중…" : "제목 미확인";
+            if (string.IsNullOrWhiteSpace(creator)) creator = run.NamesPending ? "확인 중…" : "—";
             var result = run.ClearedAt.HasValue ? "클리어" : CourseRun.ResultLabel(run.EndReason);
             return new(run.Id, run.Note, code, title, creator, run.Attempt,
                 run.ElapsedSeconds, run.Deaths, mode, run.StartedAt, result);

@@ -22,6 +22,7 @@ public static class CourseVerification
         var ocr = TestSettings();
         var checks = new Dictionary<string, bool>();
         void Check(string name, bool value) { checks[name] = value; if (!value) errors.Add("FAIL: " + name); }
+        await CourseNameVerification.RunAsync(Check);
         var at = new DateTimeOffset(2026, 9, 14, 0, 0, 0, TimeSpan.Zero);
         var a = new CourseInfo("AAA-BBB-CCC", "A", "maker", "어마챌", 9);
         var b = new CourseInfo("DDD-EEE-FFF", "B", "maker2", "일반", null);
@@ -773,16 +774,22 @@ public static class CourseVerification
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
             check("codeVisibleBeforeLabels", service.ReadPlayHistory().Single().Code == "CW1-1L0-JNG");
+            var pending = JsonSerializer.SerializeToElement(service.OverlaySnapshot());
+            check("nameLookupDoesNotPauseTimer", !pending.GetProperty("Pending").GetBoolean() &&
+                pending.GetProperty("Course").GetProperty("NamesPending").GetBoolean());
+            check("pendingNamesNotSaved", !File.ReadAllText(state).Contains("NamesPending"));
             ReplaceImage(clear);
             check("slowLabelsCannotDelayClear",
                 await WaitFor(() => service.ReadPlayHistory().First().ClearedAt.HasValue));
             ReplaceImage(start);
             check("newAttemptStartsWhilePreviousNamesPending",
                 await WaitFor(() => service.ReadPlayHistory().Count == 2));
+            check("bothAttemptsAwaitNames", service.ReadPlayHistory().All(run => run.NamesPending));
 
             release.TrySetResult();
             check("nameFailureReachesOperator", await WaitFor(() => service.TextNotice.Length > 0));
             var runs = service.ReadPlayHistory();
+            check("successAndFailureFinishNames", runs.All(run => !run.NamesPending));
             var savedRuns = JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(state))!.Runs;
             check("lateNamesSavedBeforeStop", savedRuns.Count == 2 &&
                 savedRuns[0].Title == "First" && savedRuns[0].Creator == "Alice" && savedRuns[1].Title == "");

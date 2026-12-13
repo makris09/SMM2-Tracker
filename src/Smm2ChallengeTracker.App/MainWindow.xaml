@@ -373,8 +373,12 @@
             </Expander>
             <Expander Header="맵 제목과 제작자 인식" Margin="0,8,0,0">
               <StackPanel>
-                <TextBlock Text="제목과 제작자는 PaddleOCR 또는 Tesseract로 읽습니다. 맵 코드와 숫자는 별도 설치 없이 읽을 수 있습니다."
-                           Style="{StaticResource Caption}" Margin="0,0,0,12"/>
+                <CheckBox x:Name="UseWizulInput" Content="Wizul에서 맵 제목과 제작자 조회" HorizontalAlignment="Left"/>
+                <TextBlock Text="비공식 서비스인 Wizul에 맵 코드와 제작자 코드만 보냅니다. 설정을 바꾸면 다음 캡처부터 적용됩니다."
+                           Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="26,2,0,8"/>
+                <TextBlock Text="조회가 꺼져 있거나 맵을 찾지 못하면 설정된 PaddleOCR 또는 Tesseract로 화면을 읽습니다."
+                           TextWrapping="Wrap"
+                           Style="{StaticResource Caption}" Margin="26,0,0,12"/>
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition/>

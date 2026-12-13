@@ -13,10 +13,7 @@ public sealed class CourseTrackingService
     private CourseSignalFilter _signalFilter = new();
     private readonly CourseVision _vision = new();
     private readonly Func<GameFrame, CourseConnectionSettings, CancellationToken, Task<int?>> _livesReader;
-    internal delegate Task<(string Title, string Creator)> NameReader(
-        GameFrame frame, CourseConnectionSettings settings, CancellationToken token);
-
-    private readonly NameReader _readNames;
+    private readonly CourseNameReader.Ocr? _readNames;
     private readonly string _path;
     private CancellationTokenSource? _stop;
     private Task? _run;
@@ -30,6 +27,7 @@ public sealed class CourseTrackingService
     private int _intervalMs = 500;
     private string _clearOcrError = "";
     private string _textNotice = "";
+    private readonly HashSet<CourseRun> _pendingNames = new();
 
     private sealed record TextRequest(CourseRun Run, GameFrame Frame);
 
@@ -52,10 +50,10 @@ public sealed class CourseTrackingService
     public CourseTrackingService(string path) : this(path, null) { }
     internal CourseTrackingService(string path,
         Func<GameFrame, CourseConnectionSettings, CancellationToken, Task<int?>>? livesReader,
-        NameReader? readNames = null)
+        CourseNameReader.Ocr? readNames = null)
     {
         _livesReader = livesReader ?? _vision.ReadEndlessLivesAsync;
-        _readNames = readNames ?? CourseVision.ReadNamesAsync;
+        _readNames = readNames;
         _path = path;
         CourseTrackingData? data = null;
         if (File.Exists(path))
@@ -96,6 +94,7 @@ public sealed class CourseTrackingService
     private CourseRun CopyRun(CourseRun run, DateTimeOffset now, bool includeNote = true)
     {
         var copy = run.Copy();
+        copy.NamesPending = _pendingNames.Contains(run);
         if (run.Id == _tracker.Data.CurrentId) copy.ElapsedSeconds = _tracker.Elapsed(now);
         if (!includeNote) copy.Note = "";
         return copy;
@@ -349,6 +348,7 @@ public sealed class CourseTrackingService
             {
                 _tracking = false;
                 _pending = _pendingScore = 0;
+                _pendingNames.Clear();
                 _tracker.Stop(_lastFrameAt ?? DateTimeOffset.UtcNow, _error.Length > 0 ? "영상 연결 확인 필요" : "캡처 중지");
                 SaveLocked();
             }
@@ -390,7 +390,7 @@ public sealed class CourseTrackingService
         var lives = scoreScreen ? await ReadLivesAsync(observation.Frame!, options, token) : null;
         var start = observation.Signal == CourseSignal.Start;
         var info = start ? await ReadStartAsync(observation, options, token) : null;
-        bool readNames = info != null && CourseVision.HasTextReader(options);
+        bool readNames = info != null && (options.UseWizul || CourseVision.HasTextReader(options));
 
         lock (_sync)
         {
@@ -409,9 +409,13 @@ public sealed class CourseTrackingService
                 if (info == null) observation.RetryAfter = DateTimeOffset.UtcNow.AddSeconds(1);
                 _pending = Math.Max(0, _pending - 1);
                 _textNotice = "";
-                if (readNames && _tracker.Current is { } run &&
-                    !text.TryWrite(new(run, observation.LatestFrame!)))
-                    _textNotice = "글자 인식이 늦어져 맵 코드만 기록했습니다.";
+                if (readNames && _tracker.Current is { } run && !_pendingNames.Contains(run))
+                {
+                    if (text.TryWrite(new(run, observation.LatestFrame!)))
+                        _pendingNames.Add(run);
+                    else
+                        _textNotice = "맵 정보 확인이 늦어져 맵 코드만 기록했습니다.";
+                }
             }
             if (scoreScreen)
             {
@@ -484,20 +488,25 @@ public sealed class CourseTrackingService
     private async Task ReadTextAsync(ChannelReader<TextRequest> requests,
         CourseConnectionSettings options, CancellationToken token)
     {
+        var reader = new CourseNameReader(_readNames);
         await foreach (var request in requests.ReadAllAsync(token))
         {
             (string Title, string Creator) names;
             try
             {
-                names = await _readNames(request.Frame, options, token);
+                names = await reader.ReadAsync(request.Run.Code, request.Frame, options, token);
+                token.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception)
             {
                 lock (_sync)
                 {
+                    _pendingNames.Remove(request.Run);
                     if (_tracker.Current == request.Run)
-                        _textNotice = "맵 코드는 기록했습니다. 제목과 제작자 인식 설정을 확인하세요.";
+                        _textNotice = options.UseWizul
+                            ? "맵 코드는 기록했습니다. Wizul 연결과 글자 인식 설정을 확인하세요."
+                            : "맵 코드는 기록했습니다. 제목과 제작자 인식 설정을 확인하세요.";
                 }
                 continue;
             }
@@ -506,6 +515,7 @@ public sealed class CourseTrackingService
             lock (_sync)
             {
                 var run = request.Run;
+                _pendingNames.Remove(run);
                 var before = (run.Title, run.Creator);
                 run.UpdateNames(names.Title, names.Creator);
                 if (before == (run.Title, run.Creator)) continue;

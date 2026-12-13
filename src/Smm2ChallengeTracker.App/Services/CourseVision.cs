@@ -286,8 +286,8 @@ public sealed partial class CourseVision
         CourseConnectionSettings settings, CancellationToken token, string? earlyCode = null)
     {
         var course = await ReadIdentityAsync(frame, endless, settings, token, earlyCode);
-        if (!HasTextReader(settings)) return course;
-        var names = await ReadNamesAsync(frame, settings, token);
+        if (!settings.UseWizul && !HasTextReader(settings)) return course;
+        var names = await new CourseNameReader().ReadAsync(course.Code, frame, settings, token);
         return course with { Title = names.Title, Creator = names.Creator };
     }
 

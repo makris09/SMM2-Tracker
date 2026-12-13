@@ -177,9 +177,10 @@ function render(data) {
 
   // Keep the last text during the exit animation.
   const showMap = !!course && (demo || data.IsCourseActive === true);
-  void root.offsetWidth;
-  root.dataset.visible = (!mapScoped || showMap) ? 'true' : 'false';
-  if (mapScoped && !showMap) return;
+  if (mapScoped && !showMap) {
+    root.dataset.visible = 'false';
+    return;
+  }
 
   lastSeconds = course ? Number(course.ElapsedSeconds) || 0 : 0;
   root.hidden = (key === 'course-clears' || key === 'course-lives') && !data.IsEndless;
@@ -195,11 +196,21 @@ function render(data) {
         ? '—' : data.EndlessClears + '클');
       break;
     case 'course-title':
-      $('value').textContent = course.Title || course.DisplayTitle || '제목 미확인';
+    case 'course-creator': {
+      const isTitle = key === 'course-title';
+      const name = isTitle ? course.Title || course.DisplayTitle : course.Creator;
+      if (!name && course.NamesPending) {
+        // A new map may arrive without an exit. Reset before the next entrance.
+        $('value').textContent = '';
+        root.style.transition = 'none';
+        root.dataset.visible = 'false';
+        void root.offsetWidth;
+        root.style.transition = '';
+        return;
+      }
+      $('value').textContent = name || (isTitle ? '제목 미확인' : '제작자 미확인');
       break;
-    case 'course-creator':
-      $('value').textContent = course.Creator || '제작자 미확인';
-      break;
+    }
     case 'course-mode':
       $('value').textContent = data.IsEndless ? '어마챌' : (course && course.Mode || '일반 / 맵 대기');
       break;
@@ -214,6 +225,7 @@ function render(data) {
       $('value').textContent = data.Source || '영상 소스 연결 대기';
       break;
   }
+  root.dataset.visible = 'true';
   tick();
   fitText();
   reportSize();

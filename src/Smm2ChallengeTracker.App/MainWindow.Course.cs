@@ -133,14 +133,28 @@ public partial class MainWindow
         }
         Navigate(EditorHost, UrlsButton);
     }
+    private static CourseConnectionSettings ReadSavedOptions(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var settings = root.Deserialize<CourseConnectionSettings>() ?? throw new JsonException();
+        if (!root.TryGetProperty(nameof(CourseConnectionSettings.UseWizul), out _))
+            settings.UseWizul = true;
+        return settings;
+    }
+
     private void InitializeCourseTracking(bool isolated)
     {
         _courseTracking = new CourseTrackingService(Path.Combine(App.DataDirectory, "course-tracker.json"));
         var settings = new CourseConnectionSettings();
         if (File.Exists(CourseOptionsPath))
         {
-            try { settings = JsonSerializer.Deserialize<CourseConnectionSettings>(File.ReadAllText(CourseOptionsPath)) ?? settings; }
+            try { settings = ReadSavedOptions(File.ReadAllText(CourseOptionsPath)); }
             catch (JsonException) { CourseActionStatus.Text = "OBS 설정 파일을 읽지 못했습니다. 입력값을 확인하세요."; }
+        }
+        else
+        {
+            settings.UseWizul = true;
         }
         CourseObsAddress.Text = settings.Address;
         CourseSourceInput.Text = settings.SourceName;
@@ -148,6 +162,7 @@ public partial class MainWindow
         CourseLanguagesInput.Text = settings.Languages;
         CourseImageInput.Text = settings.ImagePath;
         DetectShortFadesInput.IsChecked = settings.DetectShortFades;
+        UseWizulInput.IsChecked = settings.UseWizul;
         CourseCaptureIntervalInput.Text = (settings.CaptureIntervalMs / 1000.0).ToString();
         InitializeCourseAnimationSettings();
         RefreshQuickPresets();
@@ -222,6 +237,7 @@ public partial class MainWindow
                      CourseTesseractInput, CourseLanguagesInput, CourseImageInput })
             input.PreviewKeyDown += OptionKeyDown;
         DetectShortFadesInput.Click += (_, _) => ReportOptions();
+        UseWizulInput.Click += (_, _) => ReportOptions();
         CourseSourceInput.DropDownClosed += (_, _) => ReportOptions();
         CourseCaptureIntervalInput.DropDownClosed += (_, _) => ReportOptions();
     }
@@ -469,7 +485,8 @@ public partial class MainWindow
         Languages = CourseLanguagesInput.Text.Trim(),
         ImagePath = CourseImageInput.Text.Trim(),
         CaptureIntervalMs = ReadCaptureInterval(),
-        DetectShortFades = DetectShortFadesInput.IsChecked == true
+        DetectShortFades = DetectShortFadesInput.IsChecked == true,
+        UseWizul = UseWizulInput.IsChecked == true
     };
     private void SaveCourseOptions(CourseConnectionSettings settings)
     {
@@ -603,9 +620,9 @@ public partial class MainWindow
             SaveCourseOptions(options);
             _imageCapture = !string.IsNullOrWhiteSpace(options.ImagePath);
             await _courseTracking.StartAsync(_courseObs, options);
-            CourseActionStatus.Text = CourseVision.HasTextReader(options)
+            CourseActionStatus.Text = options.UseWizul || CourseVision.HasTextReader(options)
                 ? ""
-                : "맵 코드와 숫자만 읽습니다. 제목과 제작자도 표시하려면 설정에서 글자 인식 경로를 확인하세요.";
+                : "맵 코드와 숫자만 읽습니다. 제목과 제작자도 표시하려면 설정에서 Wizul 조회나 글자 인식을 켜세요.";
         }
         catch (Exception ex)
         {
@@ -736,8 +753,10 @@ public partial class MainWindow
         OverlayResolution.Text = $"{data.GetProperty("OverlayWidth")} × {data.GetProperty("OverlayHeight")} px";
         var course = data.GetProperty("Course");
         var active = course.ValueKind == JsonValueKind.Object && data.GetProperty("IsCourseActive").GetBoolean();
+        var readingNames = active && course.TryGetProperty("NamesPending", out var reading) && reading.GetBoolean();
         CourseLiveTitle.Text = active ? course.GetProperty("Title").GetString() : "맵 시작 대기";
-        if (string.IsNullOrWhiteSpace(CourseLiveTitle.Text)) CourseLiveTitle.Text = "제목 미확인";
+        if (string.IsNullOrWhiteSpace(CourseLiveTitle.Text))
+            CourseLiveTitle.Text = readingNames ? "제목 확인 중…" : "제목 미확인";
         CourseLiveTitle.ToolTip = CourseLiveTitle.Text;
         CourseMode.Text = endless ? "어마챌" : active ? course.GetProperty("Mode").GetString() : "";
         CourseMode.Visibility = string.IsNullOrEmpty(CourseMode.Text) ? Visibility.Collapsed : Visibility.Visible;
@@ -750,10 +769,10 @@ public partial class MainWindow
         CourseCode.Text = !active ? "" : string.IsNullOrWhiteSpace(code) ? "맵 코드 미확인" : code;
         CopyCodeButton.Visibility = string.IsNullOrWhiteSpace(code) ? Visibility.Collapsed : Visibility.Visible;
         var creator = active ? course.GetProperty("Creator").GetString() : null;
-        CourseCreator.Text = !active ? "맵 시작 화면이 나오면 코드와 기록이 표시됩니다." :
-            "제작자 " + (string.IsNullOrWhiteSpace(creator) ? "미확인" : creator);
+        if (string.IsNullOrWhiteSpace(creator)) creator = readingNames ? "확인 중…" : "미확인";
+        CourseCreator.Text = active ? "제작자 " + creator : "맵 시작 화면이 나오면 코드와 기록이 표시됩니다.";
         CourseCreator.Margin = new Thickness(active || endless ? 16 : 0, 0, 0, 0);
-        CourseCreator.ToolTip = creator;
+        CourseCreator.ToolTip = active ? creator : null;
         CourseTime.Text = active ? CourseRun.FormatPlayTime(course.GetProperty("ElapsedSeconds").GetDouble()) : "00:00:00";
         CourseAttempt.Text = active ? course.GetProperty("Attempt").GetInt32().ToString() : "";
         CourseDeaths.Text = active ? course.GetProperty("Deaths").GetInt32().ToString() : "0";
@@ -807,7 +826,9 @@ public partial class MainWindow
             else
                 status = CourseRun.ResultLabel(status);
 
-            return new RecentPlay(id, string.IsNullOrWhiteSpace(title) ? "제목 미확인" : title,
+            if (string.IsNullOrWhiteSpace(title))
+                title = row.TryGetProperty("NamesPending", out var busy) && busy.GetBoolean() ? "제목 확인 중…" : "제목 미확인";
+            return new RecentPlay(id, title,
                 row.GetProperty("Code").GetString()!, row.GetProperty("Attempt").GetInt32(),
                 CourseRun.FormatPlayTime(row.GetProperty("ElapsedSeconds").GetDouble()),
                 row.GetProperty("Deaths").GetInt32(), status);

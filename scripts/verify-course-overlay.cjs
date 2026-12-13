@@ -131,6 +131,30 @@ async function main() {
   assert.equal(title.nodes.value.textContent, '제목 미확인');
   checks.activeMapWithoutTextEngineIsNotWaitingForStart = true;
 
+  for (const [layer, field, missing] of [[title, 'Title', '제목 미확인'], [creator, 'Creator', '제작자 미확인']]) {
+    const loading = base();
+    layer.setData(loading);
+    await layer.poll();
+    const name = loading.Course[field];
+    loading.Course.NamesPending = true;
+    loading.Course[field] = '';
+    await layer.poll();
+    assert.equal(layer.nodes.value.textContent, '');
+    assert.equal(layer.nodes.root.dataset.visible, 'false');
+    loading.Course[field] = name;
+    await layer.poll();
+    assert.equal(layer.nodes.value.textContent, name);
+    assert.equal(layer.nodes.root.dataset.visible, 'true');
+    loading.Course[field] = '';
+    await layer.poll();
+    assert.equal(layer.nodes.root.dataset.visible, 'false');
+    loading.Course.NamesPending = false;
+    await layer.poll();
+    assert.equal(layer.nodes.value.textContent, missing);
+    assert.equal(layer.nodes.root.dataset.visible, 'true');
+    checks[field + 'BlankOnlyWhilePending'] = true;
+  }
+
   const code = await harness('course-code'); const changed = base(); changed.Course.Code = 'DEF-456-HJK';
   code.setData(changed); await code.poll();
   assert.equal(code.nodes.value.textContent, 'DEF-456-HJK');

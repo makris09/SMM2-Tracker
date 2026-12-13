@@ -33,12 +33,13 @@ internal sealed partial class CourseLayoutWindow
             course.TryGetProperty(name, out var value) && !string.IsNullOrWhiteSpace(value.ToString())
                 ? value.ToString() : fallback;
         var sample = Metric(key).Sample;
+        var readingNames = active && course.TryGetProperty("NamesPending", out var reading) && reading.GetBoolean();
         if (!active && key is "course-time" or "course-code" or "course-title" or "course-creator" or "course-deaths") return sample;
         return key switch
         {
             "course-code" => Text("Code"),
-            "course-title" => Text("Title", Text("DisplayTitle", "제목 미확인")),
-            "course-creator" => Text("Creator", "제작자 미확인"),
+            "course-title" => Text("Title", Text("DisplayTitle", readingNames ? "제목 확인 중…" : "제목 미확인")),
+            "course-creator" => Text("Creator", readingNames ? "제작자 확인 중…" : "제작자 미확인"),
             "course-deaths" => Text("Deaths"),
             "course-time" => CourseRun.FormatPlayTime(course.GetProperty("ElapsedSeconds").GetDouble()),
             "course-clears" => data.GetProperty("EndlessClearsKnown").GetBoolean()

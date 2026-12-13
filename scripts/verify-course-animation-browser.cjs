@@ -48,6 +48,42 @@ const state=direction=>({Tracking:true,IsRunning:true,IsCourseActive:true,Pendin
    await waitForOpacity(page,1);
    checks[direction+'EntryExitReentry']=true;await page.close();
   }
+  for (const [key,field,direction] of [['course-title','Title','left'],['course-creator','Creator','down']]) {
+    const page=await browser.newPage({viewport:{width:800,height:200}});
+    const data=state(direction);
+    data.OverlayDirections={[key]:direction};
+    const name=data.Course[field];
+    data.Course[field]='';
+    data.Course.NamesPending=true;
+    await page.route('http://overlay.test/**',route=>route.request().url().includes('/api/')
+      ? route.fulfill({json:data}) : route.fulfill({contentType:'text/html',body:html}));
+    await page.goto('http://overlay.test/'+key+'.html');
+    await page.waitForFunction(()=>document.getElementById('value').textContent==='');
+    await page.evaluate(()=>{window.fetch=()=>new Promise(()=>{});});
+    const show=()=>page.evaluate(data=>render(data),data);
+    const root=page.locator('#root');
+    assert.equal(await root.getAttribute('data-visible'),'false');
+    assert.equal(await root.evaluate(el=>el.getAnimations().length),0);
+
+    data.Course[field]=name;
+    data.Course.NamesPending=false;
+    await show();
+    const entering=await root.evaluate(el=>{
+      const style=getComputedStyle(el);
+      const matrix=new DOMMatrix(style.transform);
+      return {opacity:Number(style.opacity),x:matrix.m41,y:matrix.m42};
+    });
+    assert.ok(entering.opacity<1 && (direction==='left'?entering.x<0:entering.y>0));
+    await waitForOpacity(page,1);
+    assert.equal(await page.locator('#value').textContent(),name);
+    data.Course.NamesPending=true;
+    data.Course.Deaths++;
+    await show();
+    assert.equal(await root.evaluate(el=>getComputedStyle(el).opacity),'1');
+    assert.equal(await root.evaluate(el=>el.getAnimations().length),0);
+    checks[field+'WaitsForTextAndSkipsRetry']=true;
+    await page.close();
+  }
   const page=await browser.newPage({viewport:{width:800,height:400}});
   await page.route('http://overlay.test/**',route=>route.request().url().includes('/api/')?
    route.fulfill({contentType:'application/json',body:JSON.stringify({Course:null,IsCourseActive:false})}):route.fulfill({contentType:'text/html',body:html}));

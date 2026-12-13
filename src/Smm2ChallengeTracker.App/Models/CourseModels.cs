@@ -22,6 +22,9 @@ public sealed class CourseRun
     public string Code { get; set; } = "";
     public string Title { get; set; } = "";
     public string Creator { get; set; } = "";
+    // Only snapshot copies carry the worker's transient state.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NamesPending { get; internal set; }
     public string Mode { get; set; } = "미확인";
     public string Note { get; set; } = "";
     public bool PlayedInEndless { get; set; }
@@ -125,4 +128,5 @@ public sealed record CourseConnectionSettings
     public string ImagePath { get; set; } = "";
     public int CaptureIntervalMs { get; set; } = 500;
     public bool DetectShortFades { get; set; }
+    public bool UseWizul { get; set; }
 }
