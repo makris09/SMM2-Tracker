@@ -5,8 +5,21 @@ namespace Smm2ChallengeTracker.App.Services;
 
 public static class CourseVerification
 {
+    internal static CourseConnectionSettings TestSettings()
+    {
+        var settings = new CourseConnectionSettings();
+        if (Environment.GetEnvironmentVariable("SMM2_TEST_TESSERACT") is { Length: > 0 } engine)
+        {
+            if (!File.Exists(engine))
+                throw new FileNotFoundException("SMM2_TEST_TESSERACT에 지정한 실행 파일을 찾을 수 없습니다.", engine);
+            settings.TesseractPath = engine;
+        }
+        return settings;
+    }
+
     public static async Task<Dictionary<string, bool>> RunAsync(List<string> errors)
     {
+        var ocr = TestSettings();
         var checks = new Dictionary<string, bool>();
         void Check(string name, bool value) { checks[name] = value; if (!value) errors.Add("FAIL: " + name); }
         var at = new DateTimeOffset(2026, 9, 14, 0, 0, 0, TimeSpan.Zero);
@@ -38,10 +51,10 @@ public static class CourseVerification
         Check("exitKeepsEndlessSession", tracker.Data.IsEndless);
         tracker.Apply(CourseSignal.Start, at.AddSeconds(50), a);
         Check("entryResumesUnclearedCourse", tracker.Current?.Deaths == 2 && tracker.Current.Attempt == 1 && tracker.Elapsed(at.AddSeconds(55)) == 25);
-        tracker.SetEndlessClears(205, at.AddSeconds(51), true);
+        tracker.ObserveMap(new(at.AddSeconds(50), 205, Both: true), at.AddSeconds(51));
         tracker.Apply(CourseSignal.Clear, at.AddSeconds(60)); tracker.Apply(CourseSignal.Clear, at.AddSeconds(61));
         Check("clearArchivesTimeAndResetsCurrent", tracker.Current is null && tracker.Data.Runs.Last().ClearedAt == at.AddSeconds(60) &&
-            tracker.Data.Runs.Last().ElapsedSeconds == 30 && tracker.Data.EndlessClears == 206);
+            tracker.Data.Runs.Last().ElapsedSeconds == 30 && tracker.Data.EndlessClears == 205 && tracker.Data.ClearOcrPending);
         var native = new CourseTracker();
         native.Apply(CourseSignal.Start, at, a);
         native.Apply(CourseSignal.Fade, at.AddSeconds(5));
@@ -97,13 +110,35 @@ public static class CourseVerification
         foreach (var ending in new[] { CourseSignal.Exit, CourseSignal.Clear, CourseSignal.Suspend })
         {
             var stopped = new CourseTracker(); stopped.Apply(CourseSignal.Start, at, a);
-            stopped.SetEndlessClears(10, at, true); stopped.Stop(at.AddSeconds(3));
+            stopped.ObserveMap(new(at, 10, Both: true), at);
+            stopped.Stop(at.AddSeconds(3));
             Check("trackingStopKeepsMapVisible" + ending, stopped.IsCourseActive);
             stopped.Apply(ending, at.AddSeconds(9)); stopped.Apply(ending, at.AddSeconds(10));
             Check("endAfterTrackingStopArchivesOnce" + ending, !stopped.IsCourseActive && stopped.Current is null &&
                 stopped.Data.Runs.Single().ElapsedSeconds == 3 && stopped.Data.Runs.Single().Deaths == 0 &&
-                stopped.Data.EndlessClears == (ending == CourseSignal.Clear ? 11 : 10));
+                stopped.Data.EndlessClears == 10 && stopped.Data.ClearOcrPending == (ending == CourseSignal.Clear));
         }
+        var withoutOcr = new CourseConnectionSettings { TesseractPath = "" };
+        var card = CourseVision.Reference("video-course-start.png");
+        var codeOnly = await CourseVision.ReadIdentityAsync(card, false, withoutOcr, CancellationToken.None);
+        Check("courseCodeWorksWithoutTextEngine",
+            HudDeathDetector.ReadCode(card) == "CW1-1L0-JNG" && codeOnly.Code == "CW1-1L0-JNG" && codeOnly.Title == "");
+
+        var noisyCard = card with { Pixels = (byte[])card.Pixels.Clone() };
+        Array.Clear(noisyCard.Pixels, (314 * card.Width + 152) * 4, 3);
+        Check("codeIgnoresIsolatedBottomPixel", HudDeathDetector.ReadCode(noisyCard) == codeOnly.Code);
+        Array.Clear(noisyCard.Pixels, (255 * card.Width + 110) * 4, 450 * 4);
+        Check("codeIgnoresDetachedTopLine", HudDeathDetector.ReadCode(noisyCard) == codeOnly.Code);
+
+        // A local Paddle worker is independent of the Tesseract path.
+        var fullCard = await new CourseVision().ReadCourseAsync(card, false, withoutOcr, CancellationToken.None);
+        if (PaddleReader.Installed)
+            Check("paddleAddsTitleToNativeCode", fullCard.Code == codeOnly.Code && !string.IsNullOrWhiteSpace(fullCard.Title));
+        else
+            Check("noTextReaderReturnsCodeOnly", fullCard.Code == codeOnly.Code && fullCard.Title == "" && fullCard.Creator == "");
+        Check("courseChecksumRejectsMistranscription",
+            HudDeathDetector.ValidCode("4F6-L2R-VFF") && !HudDeathDetector.ValidCode("AF6-L2R-VFF"));
+
         var unknown = new CourseTracker(); unknown.Apply(CourseSignal.Start, at, a);
         unknown.Apply(CourseSignal.Start, at.AddSeconds(5));
         Check("unreadableCodePreservesCurrentMapAndTimer", unknown.Current is not null && unknown.Running && unknown.Data.IsEndless &&
@@ -118,13 +153,17 @@ public static class CourseVerification
         Check("sameCodeKeepsIdentityDeathsAndElapsed", unknown.Current!.Id == originalId && unknown.Current.Deaths == 1 && unknown.Elapsed(at.AddSeconds(9)) == 9);
         unknown.Apply(CourseSignal.Start, at.AddSeconds(10), b);
         Check("differentCodeResetsCurrentCounters", unknown.Current!.Id != originalId && unknown.Current.Deaths == 0 && unknown.Elapsed(at.AddSeconds(10)) == 0);
-        var progress = new CourseTracker(); progress.ObserveEndless(70, 205, at, "OCR");
+        var progress = new CourseTracker();
+        progress.ObserveLives(70, at, "카드");
+        progress.ObserveMap(new(at, 205, Both: true), at);
         progress.Apply(CourseSignal.Start, at, a with { Lives = 70 });
         progress.Apply(CourseSignal.HudRestart, at.AddSeconds(2));
         Check("endlessDeathProvisionalLivesMinusOne", progress.Data.EndlessLives == 69 && progress.Data.LivesAwaitingObservation);
         progress.Apply(CourseSignal.Clear, at.AddSeconds(4));
-        Check("clearDoesNotInventBonusLives", progress.Data.EndlessLives == 69 && progress.Data.EndlessClears == 206);
-        progress.ObserveEndless(71, 206, at.AddSeconds(6), "OCR");
+        Check("clearDoesNotInventBonusLives", progress.Data.EndlessLives == 69 && progress.Data.EndlessClears == 205 && progress.Data.ClearOcrPending);
+        progress.ObserveLives(71, at.AddSeconds(5), "지도");
+        Check("livesAloneCannotConfirmClears", progress.Data.EndlessClears == 205 && progress.Data.ClearOcrPending);
+        progress.ObserveMap(new(at.AddSeconds(5), 206, Both: true), at.AddSeconds(6));
         Check("livesAndClearsStoredTogether", progress.Data.EndlessHistory.Last().Lives == 71 && progress.Data.EndlessHistory.Last().Clears == 206 &&
             !progress.Data.LivesAwaitingObservation);
         progress.Apply(CourseSignal.Suspend, at.AddSeconds(8));
@@ -132,7 +171,7 @@ public static class CourseVerification
         progress.Apply(CourseSignal.MainMenu, at.AddSeconds(9));
         Check("mainMenuEndsEndlessSession", !progress.Data.IsEndless);
         var unknownScore = new CourseTracker(); unknownScore.Apply(CourseSignal.Start, at, a); unknownScore.Apply(CourseSignal.Clear, at.AddSeconds(1));
-        Check("firstClearCountsEvenWithoutScoreOcr", unknownScore.Data.EndlessClears == 1 && unknownScore.Data.ClearOcrPending);
+        Check("firstClearWaitsForMap", !unknownScore.Data.EndlessClearsUpdatedAt.HasValue && unknownScore.Data.ClearOcrPending);
         Check("courseCodeNormalizationWorks", CourseVision.ParseCode("qdn 363 hmf") == "QDN-363-HMF" && CourseVision.ParseCode("bad") == "");
         Check("forbiddenCourseIdCharactersAreRejected", new[] { "ABO-123-456", "ABI-123-456", "ABZ-123-456", "ABC-123-456!" }
             .All(code => CourseVision.ParseCode(code) == ""));
@@ -144,51 +183,19 @@ public static class CourseVerification
         invalid.Apply(CourseSignal.Start, at, a with { Code = "" });
         Check("trackerRejectsEmptyCourseCode", invalid.Data.Runs.Count == 0);
         var vision = new CourseVision();
-        foreach (var check in await VideoRecognitionVerification.RunAsync(errors)) checks[check.Key] = check.Value;
+        foreach (var check in await VideoRecognitionVerification.RunAsync(errors, ocr))
+            checks[check.Key] = check.Value;
         var counter = new CourseTracker();
-        counter.SetEndlessClears(49, at, false); counter.Apply(CourseSignal.Start, at, a);
+        counter.SetEndlessClears(49, at);
+        counter.Apply(CourseSignal.Start, at, a);
         counter.Apply(CourseSignal.Clear, at.AddSeconds(1)); counter.Apply(CourseSignal.Clear, at.AddSeconds(2));
-        Check("endlessClearAddsOneWithoutDuplicate", counter.Data.EndlessClears == 50 && counter.Data.ClearOcrPending);
+        Check("clearBannerDoesNotAddOne", counter.Data.EndlessClears == 49 && counter.Data.ClearOcrPending);
         Check("endlessPostClearCheckWaitsWithoutExpiry", counter.Checkpoint(at.AddMinutes(1)).ClearOcrPending);
-        counter.ObserveEndlessClearScreen(0, at.AddMinutes(1));
-        Check("postClearLargeDropRequiresRetry", counter.Data.EndlessClears == 50 && counter.ShouldReadEndlessClears);
-        counter.ObserveEndlessClearScreen(52, at.AddMinutes(2));
-        Check("postClearRejectsLowerAndChecksOnlyOnce", counter.Data.EndlessClears == 50 && !counter.ShouldReadEndlessClears);
-        var entry = new CourseTracker();
-        entry.SetEndlessClears(50, at, false);
-        entry.Apply(CourseSignal.EndlessLobby, at);
-        entry.ObserveEndlessClearScreen(49, at);
-        Check("entryRejectsLowerPositiveAndRetries", entry.Data.EndlessClears == 50 && entry.ShouldReadEndlessClears);
-        entry.ObserveEndlessClearScreen(0, at);
-        Check("entryZeroRequiresConfirmation", entry.Data.EndlessClears == 50 && entry.ShouldReadEndlessClears);
-        entry.ObserveEndlessClearScreen(0, at.AddSeconds(1));
-        Check("entryAllowsZero", entry.Data.IsEndless && entry.Data.EndlessClears == 0 && !entry.ShouldReadEndlessClears);
-        foreach (var delta in new[] { 2, 3, 40, -3 })
-        {
-            var checkScore = new CourseTracker();
-            checkScore.SetEndlessClears(50, at, false);
-            checkScore.ObserveEndlessClearScreen(50 + delta, at.AddSeconds(1));
-            Check("scoreThresholdFirstRead" + delta, delta == 2
-                ? checkScore.Data.EndlessClears == 52 && !checkScore.ShouldReadEndlessClears
-                : checkScore.Data.EndlessClears == 50 && checkScore.ShouldReadEndlessClears);
-            checkScore.ObserveEndlessClearScreen(50 + delta, at.AddSeconds(2));
-            Check("scoreThresholdConfirmed" + delta, checkScore.Data.EndlessClears == 50 + Math.Max(0, delta) &&
-                !checkScore.ShouldReadEndlessClears);
-        }
-        var repeatScore = new CourseTracker();
-        repeatScore.SetEndlessClears(49, at, false);
-        repeatScore.Apply(CourseSignal.Start, at, a);
-        repeatScore.Apply(CourseSignal.Clear, at.AddSeconds(1));
-        repeatScore.ObserveEndlessClearScreen(53, at.AddSeconds(2));
-        Check("postClearLargeIncreaseWaits", repeatScore.Data.EndlessClears == 50 && repeatScore.ShouldReadEndlessClears);
-        repeatScore.ObserveEndlessClearScreen(53, at.AddSeconds(3));
-        Check("postClearLargeIncreaseConfirmed", repeatScore.Data.EndlessClears == 53 && !repeatScore.ShouldReadEndlessClears);
-        entry.Apply(CourseSignal.Start, at, a);
-        entry.Apply(CourseSignal.Clear, at);
-        entry.ObserveEndlessClearScreen(2, at);
-        entry.ObserveEndlessClearScreen(3, at);
-        Check("postClearAppliesHigherValueOnlyOnce", entry.Data.EndlessClears == 2 && !entry.ShouldReadEndlessClears);
-        counter.SetEndlessClears(0, at.AddSeconds(5), false);
+        counter.ObserveMap(new(at.AddSeconds(3), 50, true), at.AddSeconds(4));
+        Check("confirmedMapReplacesTotalOnce", counter.Data.EndlessClears == 50 && !counter.Data.ClearOcrPending);
+        MapVerification.Run(Check, at);
+        AttemptVerification.Run(Check, at);
+        counter.SetEndlessClears(0, at.AddSeconds(5));
         Check("endlessManualResetAllowsZero", counter.Data.EndlessClears == 0);
         counter.Apply(CourseSignal.MainMenu, at.AddSeconds(19));
         counter.Apply(CourseSignal.Start, at.AddSeconds(20), b); counter.Apply(CourseSignal.Clear, at.AddSeconds(22));
@@ -196,7 +203,8 @@ public static class CourseVerification
         foreach (var ordinary in new[] { b, a with { Mode = "일반", Lives = null } })
         {
             var mixed = new CourseTracker();
-            mixed.ObserveEndless(9, 42, at, "OCR");
+            mixed.ObserveLives(9, at, "카드");
+            mixed.ObserveMap(new(at, 42, Both: true), at);
             mixed.Apply(CourseSignal.Start, at, a);
             mixed.Apply(CourseSignal.Exit, at.AddSeconds(1));
             mixed.Apply(CourseSignal.Start, at.AddSeconds(2), ordinary);
@@ -206,6 +214,8 @@ public static class CourseVerification
                 mixed.Data.Runs.Last().Mode == "일반" && mixed.Data.Runs.Last().ClearedAt.HasValue);
             mixed.Apply(CourseSignal.Start, at.AddSeconds(4), a);
             mixed.Apply(CourseSignal.Clear, at.AddSeconds(5));
+            Check("endlessAfterOrdinaryWaits" + ordinary.Code, mixed.Data.EndlessClears == 42 && mixed.Data.ClearOcrPending);
+            mixed.ObserveMap(new(at.AddSeconds(6), 43, true), at.AddSeconds(7));
             Check("endlessAfterOrdinaryCountsOnce" + ordinary.Code, mixed.Data.EndlessClears == 43);
         }
         var unresolved = new CourseTracker();
@@ -238,6 +248,8 @@ public static class CourseVerification
             }
             return new(width, height, pixels);
         }
+        Check("nativeCodeFrom720pReplay", HudDeathDetector.ReadCode(Resize(card, 1280, 720)) == codeOnly.Code);
+        Check("nativeCodeFrom540pReplay", HudDeathDetector.ReadCode(Resize(card, 960, 540)) == codeOnly.Code);
         var exit1080 = Resize(exitCapture, 1920, 1080);
         Check("courseUserExitAtCaptureResolution", vision.Detect(exit1080).Signal == CourseSignal.Exit);
         Check("courseClearAtCaptureResolution", vision.Detect(Resize(clear, 1920, 1080)).Signal == CourseSignal.Clear);
@@ -293,7 +305,6 @@ public static class CourseVerification
         for (var x = (int)(start.Width * .53); x < (int)(start.Width * .64); x++)
         { var i = (y * start.Width + x) * 4; crossOnly[i] = crossOnly[i + 1] = crossOnly[i + 2] = 0; }
         Check("crossWithoutLifeDigitIsNotEndless", !vision.Detect(new(start.Width, start.Height, crossOnly)).Endless);
-        var ocr = new CourseConnectionSettings();
         if (File.Exists(ocr.TesseractPath))
         {
             try
@@ -308,15 +319,16 @@ public static class CourseVerification
             }
             catch (Exception ex) { Check("courseSampleOcr", false); errors.Add(ex.Message); }
         }
-        else
-        {
-            try { await vision.ReadCourseAsync(start, true, ocr, CancellationToken.None); Check("courseMissingOcrEngineReported", false); }
-            catch (Exception) { Check("courseMissingOcrEngineReported", true); }
-        }
         var path = Path.Combine(Path.GetTempPath(), "smm2-course-check-" + Guid.NewGuid().ToString("N"), "course-tracker.json");
         var service = new CourseTrackingService(path);
         var layoutItem = new CourseOverlayElement { Kind = "course-deaths", X = 100, Y = 200, Width = 500, Height = 180, FontPoints = 72 };
         service.SetOverlayLayout(new[] { layoutItem });
+        Check("newLayoutUsesNoto", JsonSerializer.SerializeToElement(service.OverlaySnapshot())
+            .GetProperty("OverlayFont").GetString() == OverlayFonts.NotoSansKR);
+        File.WriteAllText(path + ".legacy-font", """{"OverlayLayout":[],"OverlayWidth":1280,"OverlayHeight":720}""");
+        var oldLayout = new CourseTrackingService(path + ".legacy-font");
+        Check("oldLayoutUsesNoto", JsonSerializer.SerializeToElement(oldLayout.OverlaySnapshot())
+            .GetProperty("OverlayFont").GetString() == OverlayFonts.NotoSansKR);
         layoutItem.X = 999; // The service must own a copy, not the editor's mutable list.
         var persistedLayout = JsonSerializer.SerializeToElement(new CourseTrackingService(path).Snapshot()).GetProperty("OverlayLayout");
         Check("combinedLayoutPersistsWithoutSharingMutableEditorData", persistedLayout.GetArrayLength() == 1 && persistedLayout[0].GetProperty("X").GetDouble() == 100 && persistedLayout[0].GetProperty("FontPoints").GetDouble() == 72);
@@ -325,9 +337,11 @@ public static class CourseVerification
         await service.ResetAsync();
         Check("recordResetPreservesCombinedLayout", JsonSerializer.SerializeToElement(service.Snapshot()).GetProperty("OverlayLayout").GetArrayLength() == 1);
         var resolutionService = new CourseTrackingService(path + ".resolution");
-        resolutionService.SetOverlayLayout(new[] { new CourseOverlayElement { Kind = "course-code", Width = 400, Height = 80, AutoSize = true, Center = true } }, 1280, 720);
+        resolutionService.SetOverlayLayout(new[] { new CourseOverlayElement { Kind = "course-code", Width = 400, Height = 80, AutoSize = true, Center = true } }, 1280, 720, OverlayFonts.Pretendard);
         await resolutionService.ResetAsync();
         var resolutionSnapshot = JsonSerializer.SerializeToElement(new CourseTrackingService(path + ".resolution").Snapshot());
+        Check("overlayFontSurvivesResetAndRestart", resolutionSnapshot.GetProperty("OverlayFont").GetString()
+            == OverlayFonts.Pretendard);
         Check("canvasResolutionAndAutoCenterSurviveResetAndRestart", resolutionSnapshot.GetProperty("OverlayWidth").GetInt32() == 1280 && resolutionSnapshot.GetProperty("OverlayHeight").GetInt32() == 720 && resolutionSnapshot.GetProperty("OverlayLayout")[0].GetProperty("AutoSize").GetBoolean() && resolutionSnapshot.GetProperty("OverlayLayout")[0].GetProperty("Center").GetBoolean());
         var intervalPath = path + ".blank.png";
         new GameFrame(1920, 1080, new byte[1920 * 1080 * 4]).SaveCrop(intervalPath, 0, 0, 1, 1);
@@ -353,7 +367,36 @@ public static class CourseVerification
         catch (ArgumentException) { Check("courseInvalidOverlaySettingRejected", true); }
         var imagePath = Path.Combine(Path.GetDirectoryName(path)!, "start.png");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var missingEngineImage = imagePath + ".no-ocr.png"; start.SaveCrop(missingEngineImage, 0, 0, 1, 1);
+        MapVerification.CheckUpgrade(Check, path + ".upgrade", at);
+        GameFrame HideCode(byte[] input)
+        {
+            var pixels = (byte[])input.Clone();
+            var background = ((int)(start.Height * .26) * start.Width + (int)(start.Width * .40)) * 4;
+            for (var y = (int)(start.Height * .235); y < (int)(start.Height * .295); y++)
+            for (var x = (int)(start.Width * .055); x < (int)(start.Width * .34); x++)
+                Array.Copy(input, background, pixels, (y * start.Width + x) * 4, 3);
+            return new GameFrame(start.Width, start.Height, pixels);
+        }
+
+        // An absent text engine no longer makes a readable card fail.
+        var nativeStart = await CourseVision.ReadIdentityAsync(start, true, withoutOcr, CancellationToken.None);
+        Check("nativeEndlessStartWithoutTextEngine",
+            nativeStart.Code == "QDN-363-HMF" && nativeStart.Lives == 9 && nativeStart.Mode == "어마챌");
+        var hiddenCode = HideCode(start.Pixels);
+        if (!CourseVision.HasTextReader(withoutOcr))
+        {
+            try
+            {
+                await vision.ReadCourseAsync(hiddenCode, true, withoutOcr, CancellationToken.None);
+                Check("courseMissingOcrEngineReported", false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                Check("courseMissingOcrEngineReported", ex.Message.Contains("맵 코드"));
+            }
+        }
+        var missingEngineImage = imagePath + ".no-ocr.png";
+        hiddenCode.SaveCrop(missingEngineImage, 0, 0, 1, 1);
         var missingEngineService = new CourseTrackingService(path + ".no-ocr");
         using (var noOcrObs = new ObsWebSocketClient())
         {
@@ -367,19 +410,21 @@ public static class CourseVerification
                     await Task.Delay(100);
                     var s = JsonSerializer.SerializeToElement(missingEngineService.Snapshot());
                     if (s.GetProperty("IsEndless").GetBoolean() && !s.GetProperty("Pending").GetBoolean())
-                    { modeWithoutOcr = s.GetProperty("Course").ValueKind == JsonValueKind.Null && s.GetProperty("Error").GetString()!.Length > 0; break; }
+                    {
+                        modeWithoutOcr = s.GetProperty("Course").ValueKind == JsonValueKind.Null &&
+                            s.GetProperty("Error").GetString()!.Length > 0;
+                        break;
+                    }
                 }
                 Check("endlessModeDoesNotRequireSuccessfulMapOcr", modeWithoutOcr);
             }
             finally { await missingEngineService.StopAsync(); }
         }
-        var unreadablePixels = (byte[])normalPixels.Clone();
-        var background = ((int)(start.Height * .26) * start.Width + (int)(start.Width * .40)) * 4;
-        for (var y = (int)(start.Height * .235); y < (int)(start.Height * .295); y++)
-        for (var x = (int)(start.Width * .055); x < (int)(start.Width * .34); x++)
-        { var i = (y * start.Width + x) * 4; for (var c = 0; c < 3; c++) unreadablePixels[i + c] = start.Pixels[background + c]; }
-        var unreadable = new GameFrame(start.Width, start.Height, unreadablePixels);
+        var unreadable = HideCode(normalPixels);
         Check("courseRetryFixtureHasStartWithoutReadableCodeOrLives", vision.Detect(unreadable).Signal == CourseSignal.Start && !vision.Detect(unreadable).Endless);
+        var early = await CourseVision.ReadIdentityAsync(unreadable, true, withoutOcr,
+            CancellationToken.None, codeOnly.Code);
+        Check("skipKeepsValidatedCodeWhileWaitingForLives", early.Code == codeOnly.Code && early.Mode == "어마챌");
         unreadable.SaveCrop(imagePath, 0, 0, 1, 1);
         if (File.Exists(ocr.TesseractPath))
         {
@@ -456,57 +501,59 @@ public static class CourseVerification
             void ReplaceCapture(GameFrame frame)
             { frame.SaveCrop(replacement, 0, 0, 1, 1); File.Move(replacement, imagePath, true); }
             ReplaceCapture(exit1080);
-            var exited = await WaitForActivity("코스 나감");
+            var exited = await WaitForActivity("맵 나감");
             var exitTime = exited.GetProperty("RecentRuns")[0].GetProperty("ElapsedSeconds").GetDouble();
             await Task.Delay(1100);
             var heldExit = JsonSerializer.SerializeToElement(service.Snapshot());
-            if (heldExit.GetProperty("Activity").GetString() != "코스 나감") errors.Add("Exit pipeline diagnostic: " + heldExit.GetRawText());
+            if (heldExit.GetProperty("Activity").GetString() != "맵 나감") errors.Add("Exit pipeline diagnostic: " + heldExit.GetRawText());
             Check("courseExitImagePipelineStopsTimerAndCountsOnce", !exited.GetProperty("IsRunning").GetBoolean() &&
-                heldExit.GetProperty("Activity").GetString() == "코스 나감" &&
+                heldExit.GetProperty("Activity").GetString() == "맵 나감" &&
                 heldExit.GetProperty("Course").ValueKind == JsonValueKind.Null &&
                 heldExit.GetProperty("RecentRuns")[0].GetProperty("ElapsedSeconds").GetDouble() == exitTime &&
                 heldExit.GetProperty("RecentRuns")[0].GetProperty("Deaths").GetInt32() == 0);
             ReplaceCapture(start);
-            var reentered = await WaitForActivity("코스 시작");
+            var reentered = await WaitForActivity("맵 시작");
             Check("courseExitImagePipelineReentryResumesRun", reentered.GetProperty("IsRunning").GetBoolean() &&
                 reentered.GetProperty("RecentRuns").GetArrayLength() == 1 &&
                 reentered.GetProperty("Course").GetProperty("Deaths").GetInt32() == 0);
             service.SetEndlessClears(0);
             ReplaceCapture(Resize(clear, 1920, 1080));
-            var cleared = await WaitForActivity("코스 클리어!");
+            var cleared = await WaitForActivity("맵 클리어!");
             var clearTime = cleared.GetProperty("RecentRuns")[0].GetProperty("ElapsedSeconds").GetDouble();
             await Task.Delay(1100);
             var heldClear = JsonSerializer.SerializeToElement(service.Snapshot());
             Check("courseClearImagePipelineStopsTimerAndCountsOnce", !cleared.GetProperty("IsRunning").GetBoolean() &&
-                heldClear.GetProperty("Activity").GetString() == "코스 클리어!" &&
+                heldClear.GetProperty("Activity").GetString() == "맵 클리어!" &&
                 heldClear.GetProperty("Course").ValueKind == JsonValueKind.Null &&
                 heldClear.GetProperty("RecentRuns")[0].GetProperty("ElapsedSeconds").GetDouble() == clearTime &&
-                heldClear.GetProperty("TotalClears").GetInt32() == 1 && heldClear.GetProperty("EndlessClears").GetInt32() == 1);
+                heldClear.GetProperty("TotalClears").GetInt32() == 1 && heldClear.GetProperty("EndlessClears").GetInt32() == 0 && heldClear.GetProperty("ClearOcrPending").GetBoolean());
             ReplaceCapture(new GameFrame(start.Width, start.Height, normalPixels));
-            var ordinaryStart = await WaitForActivity("코스 시작");
+            var ordinaryStart = await WaitForActivity("맵 시작");
             ReplaceCapture(Resize(clear, 1920, 1080));
-            var ordinaryClear = await WaitForActivity("코스 클리어!");
+            var ordinaryClear = await WaitForActivity("맵 클리어!");
             Check("ordinaryAfterEndlessImagePipeline", !ordinaryStart.GetProperty("IsEndless").GetBoolean() &&
-                ordinaryClear.GetProperty("TotalClears").GetInt32() == 2 && ordinaryClear.GetProperty("EndlessClears").GetInt32() == 1);
+                ordinaryClear.GetProperty("TotalClears").GetInt32() == 2 && ordinaryClear.GetProperty("EndlessClears").GetInt32() == 0);
         }
         await service.StopAsync();
-        if (File.Exists(ocr.TesseractPath))
+        // These tests use a fake text reader and a full-size card. Run
+        // them even when an external title reader has not been installed.
+        await CheckSlowNamesAsync(Check, Path.GetDirectoryName(path)!, card,
+            Resize(clear, 1920, 1080), ocr.TesseractPath);
         {
             var scorePath = Path.Combine(Path.GetDirectoryName(path)!, "score.json");
-            var entryCalls = 0;
-            var scoreService = new CourseTrackingService(scorePath, (_, _, _) =>
-                Task.FromResult<int?>(Interlocked.Increment(ref entryCalls) == 1 ? 48 : 50));
-            var scoreImage = imagePath + ".score.png"; map.SaveCrop(scoreImage, 0, 0, 1, 1);
+            var scoreService = new CourseTrackingService(scorePath, (_, _, _) => Task.FromResult<int?>(86));
+            var route = MapVerification.PurpleTestMap();
+            var scoreImage = imagePath + ".score.png"; route.SaveCrop(scoreImage, 0, 0, 1, 1);
             ocr.ImagePath = scoreImage;
             using var obs = new ObsWebSocketClient();
-            scoreService.SetEndlessClears(49);
+            scoreService.SetEndlessClears(341);
             await scoreService.StartAsync(obs, ocr);
             async Task<bool> WaitForScore()
             {
                 for (var i = 0; i < 70; i++)
                 {
                     await Task.Delay(100);
-                    if (JsonSerializer.SerializeToElement(scoreService.Snapshot()).GetProperty("EndlessClears").GetInt32() == 50) return true;
+                    if (JsonSerializer.SerializeToElement(scoreService.Snapshot()).GetProperty("EndlessClears").GetInt32() == 342) return true;
                 }
                 return false;
             }
@@ -515,7 +562,7 @@ public static class CourseVerification
                 Check("endlessImagePipelineSynchronizesScore", await WaitForScore());
                 scoreService.SetEndlessClears(77);
                 await Task.Delay(1400);
-                Check("entryRetriesLowerAndStopsAfterAcceptedRead", entryCalls == 2 &&
+                Check("heldMapDoesNotUndoManualCorrection",
                     JsonSerializer.SerializeToElement(scoreService.Snapshot()).GetProperty("EndlessClears").GetInt32() == 77);
                 var changedFrame = scoreImage + ".next.png"; unreadable.SaveCrop(changedFrame, 0, 0, 1, 1); File.Move(changedFrame, scoreImage, true);
                 var endlessRetained = false;
@@ -536,14 +583,17 @@ public static class CourseVerification
             var scoreCalls = 0;
             var slowService = new CourseTrackingService(scorePath + ".slow", async (_, _, ct) =>
             { Interlocked.Increment(ref scoreCalls); entered.TrySetResult(); await release.Task.WaitAsync(ct); return 50; });
-            map.SaveCrop(scoreImage, 0, 0, 1, 1);
+            route.SaveCrop(scoreImage, 0, 0, 1, 1);
             await slowService.StartAsync(obs, ocr);
             try
             {
                 await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 await Task.Delay(2200);
-                var replacementFrame = scoreImage + ".start.png"; start.SaveCrop(replacementFrame, 0, 0, 1, 1); File.Move(replacementFrame, scoreImage, true);
-                await Task.Delay(700); release.TrySetResult();
+                var replacementFrame = scoreImage + ".start.png";
+                card.SaveCrop(replacementFrame, 0, 0, 1, 1);
+                File.Move(replacementFrame, scoreImage, true);
+                await Task.Delay(700);
+                release.TrySetResult();
                 var startProcessed = false;
                 for (var i = 0; i < 70; i++)
                 {
@@ -551,7 +601,7 @@ public static class CourseVerification
                     if (JsonSerializer.SerializeToElement(slowService.Snapshot()).GetProperty("Course").ValueKind != JsonValueKind.Null)
                     { startProcessed = true; break; }
                 }
-                Check("slowScoreOcrDoesNotQueueRepeatedFramesAheadOfStart", startProcessed && scoreCalls == 1);
+                Check("slowLifeOcrDoesNotQueueRepeatedFramesAheadOfStart", startProcessed && scoreCalls == 1);
             }
             finally { release.TrySetResult(); await slowService.StopAsync(); }
         }
@@ -560,7 +610,7 @@ public static class CourseVerification
         Check("courseSeparateStorePersists", File.Exists(path) && JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(path)) is not null);
         try { Check("courseObsProtocolAuthFragmentedScreenshotAndError", await ObsProtocolVerification.RunAsync()); }
         catch (Exception ex) { Check("courseObsProtocolAuthFragmentedScreenshotAndError", false); errors.Add(ex.ToString()); }
-        using (var httpServer = new OverlayServer(service.Snapshot, 0))
+        using (var httpServer = new OverlayServer(service.OverlaySnapshot, 0))
         {
             httpServer.Start(); using var http = new System.Net.Http.HttpClient();
             foreach (var kind in new[] { "overlay", "time", "code", "clears", "deaths", "title", "creator", "status", "mode", "attempt", "lives", "note", "source" })
@@ -575,6 +625,19 @@ public static class CourseVerification
             }
             var combined = await http.GetStringAsync($"http://127.0.0.1:{httpServer.Port}/course-combined.html");
             Check("combinedRouteServes1920Canvas", combined.Contains("width:1920px;height:1080px") && combined.Contains("OverlayLayout") && combined.Contains("postMessage"));
+            foreach (var (name, mime) in new[] { ("NotoSansKR-Bold.ttf", "font/ttf"), ("Pretendard-Bold.woff2", "font/woff2") })
+            {
+                using var response = await http.GetAsync($"http://127.0.0.1:{httpServer.Port}/fonts/{name}");
+                var font = await response.Content.ReadAsByteArrayAsync();
+                using var embedded = typeof(OverlayServer).Assembly.GetManifestResourceStream(
+                    "Smm2ChallengeTracker.App.Assets." + name)!;
+                Check("localOverlayFont_" + name, response.IsSuccessStatusCode && combined.Contains("/fonts/" + name) &&
+                    response.Content.Headers.ContentType?.MediaType == mime && response.Headers.CacheControl?.Private == true &&
+                    System.Security.Cryptography.SHA256.HashData(embedded).SequenceEqual(System.Security.Cryptography.SHA256.HashData(font)));
+            }
+            using var missingFont = await http.GetAsync($"http://127.0.0.1:{httpServer.Port}/fonts/unknown.ttf");
+            Check("onlyPackagedFontsServed", missingFont.StatusCode == System.Net.HttpStatusCode.NotFound &&
+                !combined.Contains("data:font/"));
             var spritePage = combined;
             Check("originalMarioSpriteEmbedded", spritePage.Contains("data:image/png;base64,") && !spritePage.Contains("__MARIO_DEATH__"));
             var state = await http.GetStringAsync($"http://127.0.0.1:{httpServer.Port}/api/course-state");
@@ -582,11 +645,109 @@ public static class CourseVerification
         }
         return checks;
     }
+    private static async Task CheckSlowNamesAsync(Action<string, bool> check, string directory,
+        GameFrame start, GameFrame clear, string engine)
+    {
+        var path = Path.Combine(directory, "name-reader.png");
+        var state = Path.Combine(directory, "name-reader.json");
+        var options = new CourseConnectionSettings
+        {
+            // A bare command name enables the injected name reader.
+            // No external command runs while the test shows cards or results.
+            TesseractPath = File.Exists(engine) ? engine : "mock-name-reader",
+            ImagePath = path,
+            CaptureIntervalMs = 100
+        };
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var service = new CourseTrackingService(state, null, async (_, _, token) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+                return ("First", "Alice");
+            }
+            throw new IOException("Private OCR diagnostic");
+        });
+
+        void ReplaceImage(GameFrame frame)
+        {
+            var next = path + ".next.png";
+            frame.SaveCrop(next, 0, 0, 1, 1);
+            File.Move(next, path, true);
+        }
+
+        async Task<bool> WaitFor(Func<bool> condition)
+        {
+            for (int i = 0; i < 60; i++)
+            {
+                if (condition()) return true;
+                await Task.Delay(100);
+            }
+            return false;
+        }
+
+        using var obs = new ObsWebSocketClient();
+        ReplaceImage(start);
+        await service.StartAsync(obs, options);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            check("codeVisibleBeforeLabels", service.ReadPlayHistory().Single().Code == "CW1-1L0-JNG");
+            ReplaceImage(clear);
+            check("slowLabelsCannotDelayClear",
+                await WaitFor(() => service.ReadPlayHistory().First().ClearedAt.HasValue));
+            ReplaceImage(start);
+            check("newAttemptStartsWhilePreviousNamesPending",
+                await WaitFor(() => service.ReadPlayHistory().Count == 2));
+
+            release.TrySetResult();
+            check("nameFailureReachesOperator", await WaitFor(() => service.TextNotice.Length > 0));
+            var runs = service.ReadPlayHistory();
+            check("lateNamesBelongToOriginalRun", runs.Count == 2 &&
+                runs[0].Title == "First" && runs[1].Title == "" && runs[1].Attempt == 2);
+            var overlay = JsonSerializer.SerializeToElement(service.OverlaySnapshot());
+            check("nameFailurePreservesCodeAndStaysOffStream",
+                overlay.GetProperty("Course").GetProperty("Code").GetString() == "CW1-1L0-JNG" &&
+                overlay.GetProperty("Error").GetString() == "" &&
+                !overlay.GetRawText().Contains("Private OCR diagnostic"));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await service.StopAsync();
+        }
+
+        var correction = new CourseInfo("CW1-1L0-JNG", "New title", "Bob", "일반", null);
+        service.CorrectCurrent(correction);
+        service.CorrectCurrent(correction with { Title = "Final", Creator = " " });
+        check("blankCreatorPreservesPreviousValue", service.ReadPlayHistory().Last().Creator == "Bob");
+        service.CorrectCurrent(correction with { Title = "", Creator = "Carol" });
+        var saved = new CourseTrackingService(state).ReadPlayHistory().Last();
+        check("blankTitlePreservesPreviousValue", saved.Title == "Final" && saved.Creator == "Carol");
+        try
+        {
+            service.CorrectCurrent(correction with { Title = "", Creator = "" });
+            check("emptyCorrectionRejected", false);
+        }
+        catch (InvalidOperationException) { check("emptyCorrectionRejected", true); }
+    }
+
     public static async Task<bool> RunReportAsync(string path)
     {
         var errors = new List<string>();
         var checks = await RunAsync(errors);
-        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { verifiedAt = DateTimeOffset.Now, checks, errors }, new JsonSerializerOptions { WriteIndented = true }));
+        var report = new
+        {
+            verifiedAt = DateTimeOffset.Now,
+            externalOcr = CourseVision.HasTextReader(TestSettings()),
+            checks,
+            errors
+        };
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(report,
+            new JsonSerializerOptions { WriteIndented = true }));
         return errors.Count == 0 && checks.Values.All(x => x);
     }
 }

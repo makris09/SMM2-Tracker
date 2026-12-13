@@ -6,7 +6,8 @@ namespace Smm2ChallengeTracker.App.Services;
 
 internal static class VideoRecognitionVerification
 {
-    internal static async Task<Dictionary<string, bool>> RunAsync(List<string> errors)
+    internal static async Task<Dictionary<string, bool>> RunAsync(
+        List<string> errors, CourseConnectionSettings settings)
     {
         var checks = new Dictionary<string, bool>();
         void Check(string name, bool result, object? detail = null)
@@ -52,8 +53,9 @@ internal static class VideoRecognitionVerification
         { var i = (y * death.Width + x) * 4; pixels[i] = pixels[i+1] = pixels[i+2] = 0; }
         var pastOnly = vision.Detect(new(death.Width, death.Height, pixels));
         Check("smallHistoricalDeathMarkersDoNotCount", pastOnly.Signal != CourseSignal.Death, pastOnly);
-        var settings = new CourseConnectionSettings();
-        if (!File.Exists(settings.TesseractPath)) { Check("videoOcrEngineAvailable", false); return checks; }
+        // The fixed-digit and code checks always run in the base suite.
+        // Only the following title, creator and legacy text fixtures need Tesseract.
+        if (!File.Exists(settings.TesseractPath)) return checks;
         try
         {
             var info = await vision.ReadCourseAsync(CourseVision.Reference("video-course-start.png"), false, settings, CancellationToken.None);
@@ -64,7 +66,8 @@ internal static class VideoRecognitionVerification
             if (File.Exists(japanesePath))
             {
                 var japanese = await vision.ReadCourseAsync(GameFrame.Decode(await File.ReadAllBytesAsync(japanesePath)), false,
-                    new CourseConnectionSettings { Languages = "kor+eng+jpn" }, CancellationToken.None);
+                    new CourseConnectionSettings { Languages = "kor+eng+jpn", TesseractPath = settings.TesseractPath },
+                    CancellationToken.None);
                 Check("japaneseTitleWithMixedLanguagesAndUtf8", japanese.Title.Replace(" ", "") == "マリオの冒険世界のコース", japanese);
             }
             var map = CourseVision.Reference("video-endless-map.png");

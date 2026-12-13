@@ -24,7 +24,7 @@ public partial class MainWindow : Window
             }
             catch (JsonException) { }
         }
-        _overlayServer = new OverlayServer(_courseTracking.Snapshot, useTestPort ? 0 : port);
+        _overlayServer = new OverlayServer(_courseTracking.OverlaySnapshot, useTestPort ? 0 : port);
         _overlayServer.Start();
         Closed += (_, _) => _overlayServer.Dispose();
         RenderCourseState();
