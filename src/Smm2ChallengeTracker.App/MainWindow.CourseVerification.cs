@@ -27,7 +27,8 @@ public partial class MainWindow
         var checks = new Dictionary<string, bool>();
         void Check(string name, bool result)
         { checks[name] = result; if (!result) throw new InvalidOperationException(name); }
-        if (!Directory.Exists(App.DataDirectory))
+        var presetPath = Path.Combine(App.DataDirectory, "overlay-presets.json");
+        if (!File.Exists(presetPath))
         {
             var firstEditor = new CourseLayoutWindow(_courseTracking);
             firstEditor.SaveNamedPreset("initial");
@@ -58,10 +59,43 @@ public partial class MainWindow
             return true;
         }
 
+        // Labels that end in an ellipsis are fine. Anything cut off by its own cell or button is not.
+        string ClippedText(DependencyObject element)
+        {
+            if (element is UIElement { IsVisible: false }) return "";
+            if (element is TextBlock label && label.Text.Length > 0)
+            {
+                // A squeezed label reports the squeezed size, so compare the full text with the visible part.
+                var full = new TextBlock { Text = label.Text, FontFamily = label.FontFamily, FontSize = label.FontSize,
+                    FontWeight = label.FontWeight, Padding = label.Padding };
+                System.Windows.Documents.Typography.SetNumeralAlignment(full, FontNumeralAlignment.Tabular);
+                full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var visible = Math.Min(label.ActualWidth,
+                    System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(label)?.Bounds.Width ?? double.PositiveInfinity);
+                if (label.TextTrimming == TextTrimming.None && label.TextWrapping == TextWrapping.NoWrap &&
+                    full.DesiredSize.Width > visible + 1) return $" [{label.Text}]";
+                for (var parent = VisualTreeHelper.GetParent(label); parent is FrameworkElement box and not ScrollContentPresenter;
+                    parent = VisualTreeHelper.GetParent(box))
+                {
+                    if (System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(box) is not { } clip) continue;
+                    var area = label.TransformToAncestor(box).TransformBounds(new Rect(label.RenderSize));
+                    if (area.Right > clip.Bounds.Right + 1 || area.Left < clip.Bounds.Left - 1) return $" [{label.Text}]";
+                }
+            }
+            return string.Concat(Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(element))
+                .Select(i => ClippedText(VisualTreeHelper.GetChild(element, i))));
+        }
+
+        static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject =>
+            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(parent)).Select(i => VisualTreeHelper.GetChild(parent, i))
+                .SelectMany(child => (child is T match ? new[] { match } : []).Concat(Descendants<T>(child)));
+
         void Capture(Window window, string name)
         {
             window.UpdateLayout();
             var content = (FrameworkElement)window.Content;
+            var clipped = ClippedText(content);
+            Check($"textNotClipped:{name}{clipped}", clipped.Length == 0);
             Check($"pretendard:{name}", UsesTrackerFont(content));
             var bitmap = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(content);
@@ -142,6 +176,20 @@ public partial class MainWindow
             (string)history.CopyHistoryCode.ToolTip == "123-456-789");
         Check("historyRowUsesFullWidth",
             Math.Abs(history.Records.Columns.Sum(c => c.ActualWidth) - history.Records.ActualWidth) <= 1);
+        Check("memoShowsSelectedCode", history.MemoCode.Text == "123-456-789" && history.MemoCode.IsVisible);
+        var historyWidth = Width;
+        var historyHeight = Height;
+        Width = MinWidth;
+        Height = MinHeight;
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        Capture(this, "play-history-compact");
+        Check("compactHistoryFits", !history.CreatorColumn.Visibility.Equals(Visibility.Visible) &&
+            Descendants<ScrollViewer>(history.Records).First().ComputedHorizontalScrollBarVisibility != Visibility.Visible);
+        Width = historyWidth;
+        Height = historyHeight;
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        Check("wideHistoryRestoresColumns", history.CreatorColumn.Visibility == Visibility.Visible &&
+            history.NoteColumn.Visibility == Visibility.Visible);
         HistoryHost.Content = _history;
         Graph_Click(this, new RoutedEventArgs());
         var graph = new EndlessGraph(service); GraphHost.Content = graph;
@@ -171,6 +219,7 @@ public partial class MainWindow
         GraphHost.Content = _graph;
         Game_Click(this,new RoutedEventArgs()); UpdateLayout();
         Check("captureToggleStartsInStartState", CaptureLabel.Text == "캡처 시작" && CaptureIcon.Text == "\uE768" && CaptureStatus.Text.Contains("대기"));
+        Check("waitingIsNotStopped", !StoppedNotice.IsVisible);
         Capture(this, "tracking-tab");
         Check("noCopyForUnknownCourse", !CopyCodeButton.IsVisible);
         var waitingColumns = CourseHistoryList.Columns.Select(c => c.ActualWidth).ToArray();
@@ -185,6 +234,21 @@ public partial class MainWindow
             CourseCreator.Text.Contains(previewRun.Creator) && CourseTime.Text == "00:12:34" && CourseAttempt.Text == "2" && CourseDeaths.Text == "3" &&
             CourseHistoryList.Items.Count == 1 && CaptureLabel.Text == "캡처 중지");
         Capture(this, "tracking-dashboard-active");
+        Check("capturingIsNotStopped", !StoppedNotice.IsVisible);
+        preview["IsRunning"] = false; preview["Detected"] = "PauseMenu";
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
+        UpdateLayout();
+        Check("gamePauseIsNotStopped", !StoppedNotice.IsVisible && CourseLiveHealth.Text.Contains("일시 정지"));
+        preview["Tracking"] = false;
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
+        UpdateLayout();
+        Check("stoppedScoreboardSaysSo", StoppedNotice.IsVisible && StoppedText.Text == "캡처 중지됨" && CaptureStatus.Text.Contains("중지됨") &&
+            CourseTime.Text == "00:12:34" && CourseDeaths.Text == "3");
+        Capture(this, "dashboard-stopped");
+        preview["Tracking"] = true; preview["IsRunning"] = true; preview["Detected"] = "플레이 중";
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
+        UpdateLayout();
+        Check("resumeClearsStopped", !StoppedNotice.IsVisible && StoppedText.Text == "");
         Check("dashboardStopIconFilled", CaptureStopIcon.IsVisible && !CaptureIcon.IsVisible &&
             CaptureStopIcon.Fill == CourseCaptureButton.Foreground);
         Check("cannotReloadSourcesDuringCapture", !LoadSourcesButton.IsEnabled);
@@ -238,10 +302,78 @@ public partial class MainWindow
         Check("leavingSettingsSavesThem", JsonSerializer.Deserialize<Models.CourseConnectionSettings>(
             File.ReadAllText(CourseOptionsPath))!.Languages == "eng" && CourseActionStatus.Text == "");
         ShowCourseWindow(false);
+        CourseImageInput.Text = "test-image.png";
+        ReportOptions();
         CourseLanguagesInput.Text = languages;
         CourseCaptureIntervalInput.Text = "0";
+        CourseClearImage_Click(this, new RoutedEventArgs());
+        Models.CourseConnectionSettings StoredOptions() => JsonSerializer.Deserialize<Models.CourseConnectionSettings>(
+            File.ReadAllText(CourseOptionsPath))!;
+        Check("failedImageSwitchNeverReportsSuccess", CourseActionStatus.Text == "" &&
+            SaveAlert.IsVisible && SaveAlertText.Text.Contains("캡처 간격") && StoredOptions().ImagePath == "test-image.png");
+        History_Click(this, new RoutedEventArgs());
+        Check("settingsErrorVisibleOnHistory", HistoryHost.IsVisible && SaveAlert.IsVisible &&
+            SaveAlertText.Text.Contains("설정을 저장하지 못했습니다"));
+        Check("invalidSettingOffersCorrection", FixSetting.IsVisible && (string)FixSetting.Content == "설정 열기" &&
+            !RetrySave.IsVisible);
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Capture(this, "history-save-warning");
+        Close();
+        Check("failedOptionsCancelClose", IsVisible && IsEnabled && !_courseCloseReady &&
+            CourseImageInput.Text == "" && CourseCaptureIntervalInput.Text == "0");
         Game_Click(this, new RoutedEventArgs());
-        Check("unsavedSettingIsExplained", CourseActionStatus.Text.Contains("저장하지 못했습니다"));
+        Check("unsavedSettingIsExplained", SaveAlert.IsVisible && SaveAlertText.Text.Contains("저장하지 못했습니다"));
+        Click(FixSetting);
+        var intervalInput = (TextBox)CourseCaptureIntervalInput.Template.FindName("PART_EditableTextBox", CourseCaptureIntervalInput);
+        Check("opensInvalidInterval", CourseSettingsPanel.IsVisible && CourseCaptureIntervalInput.IsKeyboardFocusWithin &&
+            intervalInput.SelectedText == "0" && (string)FixSetting.Content == "입력칸으로 이동");
+        Capture(this, "settings-interval-warning");
+        Press(intervalInput, Key.Enter);
+        Check("invalidEnterKeepsWarning", SaveAlert.IsVisible && FixSetting.IsVisible &&
+            StoredOptions().ImagePath == "test-image.png");
+        intervalInput.Text = "0.25";
+        Check("imeKeyDoesNotSaveSettings", !Press(intervalInput, Key.ImeProcessed) &&
+            SaveAlert.IsVisible && StoredOptions().ImagePath == "test-image.png");
+        Press(intervalInput, Key.Enter);
+        Check("enterSavesIntervalWithoutLeavingField", !SaveAlert.IsVisible && intervalInput.IsKeyboardFocused &&
+            StoredOptions().CaptureIntervalMs == 250 && StoredOptions().ImagePath == "");
+        CourseCaptureIntervalInput.IsDropDownOpen = true;
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        CourseCaptureIntervalInput.SelectedItem = CourseCaptureIntervalInput.Items.OfType<ComboBoxItem>()
+            .Single(item => (string)item.Content == "1");
+        Press(intervalInput, Key.Enter);
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Check("enterConfirmsDropdownSelection", !CourseCaptureIntervalInput.IsDropDownOpen &&
+            StoredOptions().CaptureIntervalMs == 1000);
+        Check("manualCorrectionKeepsEnter", !Press(CourseClearsInput, Key.Enter));
+        CourseCaptureIntervalInput.Text = "0.5";
+        using (File.Open(CourseOptionsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Press(intervalInput, Key.Enter);
+            Check("lockedOptionsPreserveLastSave", SaveAlert.IsVisible && RetrySave.IsVisible &&
+                !FixSetting.IsVisible && StoredOptions().CaptureIntervalMs == 1000);
+            Check("lockedOptionsInKorean", SaveAlertText.Text.Contains("설정 파일을 사용 중") &&
+                !SaveAlertText.Text.Contains(CourseOptionsPath));
+        }
+        Click(RetrySave);
+        Check("optionsRetryPersistsAllInputs", !SaveAlert.IsVisible && StoredOptions() == CourseOptions());
+        Check("diskFullHintInKorean", SaveFailureHint(new IOException("Disk full", unchecked((int)0x80070070)),
+            "기록 파일").Contains("저장 공간이 부족합니다"));
+        var hint = SaveFailureHint(new IOException("Private path", unchecked((int)0x80070017)), "기록 파일");
+        Check("unknownFailureKeepsCodeOnly", hint.Contains("0x80070017") && !hint.Contains("Private path"));
+        var originalAddress = CourseObsAddress.Text;
+        CourseObsAddress.Text = "invalid";
+        History_Click(this, new RoutedEventArgs());
+        Click(FixSetting);
+        Check("opensInvalidObsAddress", CourseObsAddress.IsKeyboardFocusWithin &&
+            CourseObsAddress.SelectedText == "invalid" && !RetrySave.IsVisible && StoredOptions().Address == originalAddress);
+        CourseObsAddress.Text = originalAddress;
+        Press(CourseObsAddress, Key.Enter);
+        Check("enterRestoresOriginalAddress", !SaveAlert.IsVisible && CourseObsAddress.IsKeyboardFocused &&
+            StoredOptions().Address == originalAddress);
+        CourseCaptureIntervalInput.Text = "0.25";
+        Game_Click(this, new RoutedEventArgs());
+        Check("correctionClearsAlertAndPersists", !SaveAlert.IsVisible && StoredOptions().CaptureIntervalMs == 250);
         ShowCourseWindow(false);
         CourseCaptureIntervalInput.Text = "0.5";
         Game_Click(this, new RoutedEventArgs());
@@ -256,6 +388,30 @@ public partial class MainWindow
         Check("compactTableFits", CourseHistoryList.Columns.Sum(column => column.ActualWidth) <= CourseHistoryList.ActualWidth + 1);
         Check("compactReviewFits", QuickApply.IsVisible &&
             QuickApply.TranslatePoint(new Point(QuickApply.ActualWidth, 0), CourseCard).X < CourseCard.ActualWidth);
+        var longSession = preview.DeepClone();
+        longSession["Course"] = JsonSerializer.SerializeToNode(new Models.CourseRun { Id = previewRun.Id, Code = previewRun.Code,
+            Title = previewRun.Title, Creator = previewRun.Creator, Attempt = 12, Deaths = 123, ElapsedSeconds = 105 * 3600 });
+        longSession["EndlessClears"] = 5808;
+        var longReview = (review.MapWarning.Replace("508", "5808"), review.SuggestedClears);
+        RenderDashboard(JsonSerializer.SerializeToElement(longSession), obsConnected: true);
+        RenderMapReview(longReview);
+        Capture(this, "dashboard-compact-long");
+        longSession["Tracking"] = false;
+        RenderDashboard(JsonSerializer.SerializeToElement(longSession), obsConnected: true);
+        RenderMapReview(longReview);
+        Capture(this, "dashboard-compact-stopped");
+        bool InsideScoreboard(FrameworkElement part)
+        {
+            var bounds = part.TransformToAncestor(Scoreboard).TransformBounds(new Rect(part.RenderSize));
+            return bounds.Left >= 0 && bounds.Top >= 0 && bounds.Right <= Scoreboard.ActualWidth && bounds.Bottom <= Scoreboard.ActualHeight;
+        }
+        Check("longSessionFitsCompactScoreboard", CourseTime.Text == "105:00:00" &&
+            new FrameworkElement[] { CourseTime, CourseDeaths, CourseAttempt, CourseLives, CourseClears, StoppedNotice }.All(InsideScoreboard));
+        Check("scoreboardCaptionsKeepSize", new[] { TimeCaption, DeathsCaption }.All(caption => Math.Abs(
+            caption.TransformToAncestor(this).TransformBounds(new Rect(caption.RenderSize)).Height - AttemptStatCaption.ActualHeight) < 2));
+        Check("compactPresetButtonOnScreen", ApplyQuickPreset.IsVisible &&
+            ApplyQuickPreset.TranslatePoint(new Point(0, ApplyQuickPreset.ActualHeight), GamePanel).Y <= GamePanel.ActualHeight);
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         RenderMapReview(("클리어 수를 확인하지 못했습니다.", null));
         Check("noDecisionWithoutSuggestion", MapNotice.IsVisible && !QuickKeep.IsVisible && !QuickApply.IsVisible);
         Width = normalWidth;
@@ -320,6 +476,23 @@ public partial class MainWindow
             CourseActionStatus.Text.Contains("ws://127.0.0.1:4455") &&
             !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("Tracking").GetBoolean() &&
             CourseCaptureButton.IsEnabled && !_captureChanging);
+        // Reserve a local port without listening. No connection to the user's OBS is needed.
+        using (var offline = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork,
+            System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp))
+        {
+            offline.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+            CourseObsAddress.Text = $"ws://{offline.LocalEndPoint}";
+            Click(LoadSourcesButton);
+            for (var i = 0; i < 200 && _loadingSources; i++) await Task.Delay(50);
+            var offlineMessage = CourseActionStatus.Text;
+            Check("offlineObsShowsConnectionSteps", !_loadingSources && LoadSourcesButton.IsEnabled &&
+                offlineMessage.Contains("WebSocket 서버가 켜져") && offlineMessage.Contains("주소와 포트") &&
+                !offlineMessage.Contains("Unable to connect"));
+            Capture(this, "obs-offline");
+            CourseCapture_Click(this, new RoutedEventArgs());
+            for (var i = 0; i < 200 && _captureChanging; i++) await Task.Delay(50);
+            Check("offlineCaptureHasSameGuidance", !_captureChanging && CourseActionStatus.Text == offlineMessage);
+        }
         CourseObsAddress.Text = savedAddress;
         CourseSourceInput.Text = savedSource;
         Check("captureStartConnectsAndReceivesObsFrameWithoutSettingsConnect",
@@ -387,7 +560,7 @@ public partial class MainWindow
         Check("captureButtonStopsAndReturnsToStart", CaptureLabel.Text == "캡처 시작" &&
             CaptureIcon.Text == "\uE768" && CaptureIcon.Visibility == Visibility.Visible &&
             !SidebarStopIcon.IsVisible && CaptureStopIcon.Visibility == Visibility.Collapsed &&
-            CaptureStatus.Text.Contains("대기") && !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("Tracking").GetBoolean());
+            StoppedText.Text == "캡처 중지됨" && CaptureStatus.Text.Contains("중지됨") && !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("Tracking").GetBoolean());
         CourseImageInput.Text = "";
         Capture(this, "tracking-settings");
         Game_Click(this, new RoutedEventArgs()); ShowCourseWindow(false);
@@ -481,11 +654,13 @@ public partial class MainWindow
             !editor.Toast.IsVisible && editor.ApplyButton.IsEnabled);
         editor.SetFields(120, 220, 600, 180, 72);
         Check("manualBoxAndAlignmentAreShown", editor.ManualSizeMode.IsChecked == true && editor.AlignStart.IsChecked == true);
-        void Press(UIElement target, Key key)
+        bool Press(UIElement target, Key key)
         {
             UpdateLayout();
-            target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target),
-                Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target),
+                Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            target.RaiseEvent(args);
+            return args.Handled;
         }
         Press(editor.PositionX, Key.Delete);
         Check("editingNumbersNeverDeletesLayer", editor.Elements.Count == 1);
@@ -639,6 +814,15 @@ public partial class MainWindow
         Check("emptyPresetNameKeepsMenuOpen", editor.PresetLayer.IsVisible && editor.PresetError.IsVisible);
         editor.NewPresetName.Text = presetName;
         Check("newPresetSaysSave", (string)editor.SavePreset.Content == "저장" && !editor.PresetError.IsVisible);
+        using (File.Open(presetPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Click(editor.SavePreset);
+            Check("lockedPresetKeepsDraftAndExplainsFailure", editor.PresetLayer.IsVisible && editor.PresetError.IsVisible &&
+                editor.PresetError.Text.StartsWith("프리셋을 저장하지 못했습니다.\n프리셋 파일을") &&
+                !editor.PresetError.Text.Contains(presetPath) &&
+                editor.NewPresetName.Text == presetName && !CourseLayoutWindow.ReadPresets().ContainsKey(presetName));
+            Capture(this, "preset-save-failed");
+        }
         Click(editor.SavePreset);
         Check("saveDoesNotChangeBroadcast", !editor.PresetLayer.IsVisible && !editor.ApplyButton.IsEnabled);
         editor.SelectElement(deathId); editor.RemoveSelected(); editor.SetResolution(1920, 1080);
@@ -662,6 +846,16 @@ public partial class MainWindow
         Check("presetRestoresResolutionAndElementSettings", editor.Surface.Width == 1280 && editor.Surface.Height == 720 &&
             editor.Elements.Any(x => x.Id == deathId && x.X == 120 && x.FontPoints == 72 && x.AutoSize && x.Center));
         editor.FontChoice.SelectedItem = Models.OverlayFonts.NotoSansKR;
+        var trackerPath = Path.Combine(App.DataDirectory, "course-tracker.json");
+        using (File.Open(trackerPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Click(editor.ApplyButton);
+            Check("lockedLayoutRemainsEditable", editor.ApplyButton.IsEnabled && editor.Toast.IsVisible &&
+                editor.Notice.Text.Contains("배치를 적용하지 못했습니다") && editor.Notice.Text.Contains("기록 파일") &&
+                JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot()).GetProperty("OverlayFont").GetString() ==
+                    Models.OverlayFonts.Pretendard);
+            Capture(this, "layout-apply-failed");
+        }
         editor.ApplyAndClose();
         Game_Click(this, new RoutedEventArgs());
         Check("sameLayoutDifferentFontIsCustom", QuickPresets.SelectedItem == null);
@@ -679,6 +873,12 @@ public partial class MainWindow
         Game_Click(this, new RoutedEventArgs());
         QuickPresets.SelectedItem = presetName;
         Check("compactCaptureAndPresetSelector", CourseCaptureButton.Height == 52 && ApplyQuickPreset.IsEnabled);
+        using (File.Open(trackerPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Click(ApplyQuickPreset);
+            Check("quickPresetShowsApplyFailure", PresetInfo.Text.Contains("배치를 적용하지 못했습니다") &&
+                PresetInfo.Text.Contains("기록 파일") && ApplyQuickPreset.IsEnabled);
+        }
         ApplyQuickPreset_Click(this, new RoutedEventArgs());
         var applied = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
         Check("quickPresetAppliesFont", applied.GetProperty("OverlayFont").GetString() == Models.OverlayFonts.Pretendard);
@@ -711,6 +911,32 @@ public partial class MainWindow
         var reopen = new Services.CourseTrackingService(Path.Combine(App.DataDirectory, "course-tracker.json"));
         Check("inlineCorrectionPersists", JsonSerializer.SerializeToElement(reopen.OverlaySnapshot())
             .GetProperty("EndlessClears").GetInt32() == 512);
+        History_Click(this, new RoutedEventArgs());
+        _history!.Records.SelectedIndex = 0;
+        var memoId = ((PlayHistoryWindow.Row)_history.Records.SelectedItem).Id;
+        const string draft = "다시 저장할 메모";
+        _history.Memo.Text = draft;
+        using (File.Open(trackerPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Game_Click(this, new RoutedEventArgs());
+            Check("memoWarningFollowsTab", GamePanel.IsVisible && SaveAlert.IsVisible && SaveAlertText.Text.Contains("메모"));
+            Check("lockedMemoInKorean", SaveAlertText.Text.Contains("기록 파일을 사용 중") &&
+                !SaveAlertText.Text.Contains(trackerPath));
+            Capture(this, "memo-save-warning");
+            var interval = CourseCaptureIntervalInput.Text;
+            CourseCaptureIntervalInput.Text = "0";
+            Click(RetrySave);
+            Check("bothSaveErrorsVisible", SaveAlertText.Text.Contains("메모") && SaveAlertText.Text.Contains("캡처 간격") &&
+                FixSetting.IsVisible && RetrySave.IsVisible && (string)RetrySave.Content == "메모 다시 저장");
+            CourseCaptureIntervalInput.Text = interval;
+            Close();
+            Check("failedMemoCancelsClose", IsVisible && IsEnabled && !_courseCloseReady &&
+                !SaveAlertText.Text.Contains("캡처 간격") && SaveAlertText.Text.Contains("메모") &&
+                _history.Memo.Text == draft && _courseTracking.ReadPlayHistory().Single(run => run.Id == memoId).Note != draft);
+        }
+        Click(RetrySave);
+        Check("memoRetryPersistsOriginalRun", !SaveAlert.IsVisible && new Services.CourseTrackingService(trackerPath)
+            .ReadPlayHistory().Single(run => run.Id == memoId).Note == draft);
         File.WriteAllText(reportPath, JsonSerializer.Serialize(new { verifiedAt = DateTimeOffset.Now, checks, errors = Array.Empty<string>() }, new JsonSerializerOptions { WriteIndented = true }));
     }
 }

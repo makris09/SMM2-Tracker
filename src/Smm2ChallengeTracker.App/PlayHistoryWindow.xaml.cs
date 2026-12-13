@@ -17,6 +17,8 @@ public partial class PlayHistoryWindow : UserControl
     private string _sort = nameof(Row.Started);
     private ListSortDirection _direction = ListSortDirection.Descending;
     private Row? _memoRow;
+    internal string? MemoError { get; private set; }
+    internal event Action? MemoErrorChanged;
 
     // Compared by reference: the note changes while the row is selected.
     internal sealed class Row(string id, string note, string code, string title,
@@ -42,8 +44,10 @@ public partial class PlayHistoryWindow : UserControl
             {
                 _note = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Note)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Details)));
             }
         }
+        public string Details => $"{title}\n제작자: {creator}" + (_note.Length == 0 ? "" : $"\n메모: {_note}");
         public string DurationText => CourseRun.FormatPlayTime(Seconds);
         public string DateText => Started.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
@@ -72,7 +76,15 @@ public partial class PlayHistoryWindow : UserControl
     {
         InitializeComponent();
         _tracking = tracking;
+        Records.SizeChanged += (_, _) => FitColumns();
         Reload();
+    }
+
+    // A narrow table would squeeze every column. The title's tooltip keeps the two hidden values.
+    private void FitColumns()
+    {
+        var visibility = Records.ActualWidth < 840 ? Visibility.Collapsed : Visibility.Visible;
+        CreatorColumn.Visibility = NoteColumn.Visibility = visibility;
     }
 
     private void Reload_Click(object sender, RoutedEventArgs e) => Reload();
@@ -155,7 +167,9 @@ public partial class PlayHistoryWindow : UserControl
         Memo.IsEnabled = row != null;
         MemoTarget.Text = row == null
             ? "기록을 선택하면 해당 맵에 메모를 남길 수 있습니다. 메모는 자동으로 저장됩니다."
-            : $"{row.Title} ({row.Attempt}회차) 메모";
+            : $"{row.Title} ({row.Attempt}회차)";
+        MemoCode.Text = row == null ? "" : CopyHistoryCode.IsEnabled ? row.Code : "맵 코드 없음";
+        MemoCode.Visibility = CopyHistoryCode.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
         Memo.Text = row?.Note ?? "";
     }
 
@@ -168,19 +182,32 @@ public partial class PlayHistoryWindow : UserControl
     // Returns false when the text could not be saved, so callers leave it on screen.
     internal bool KeepMemo()
     {
-        if (_memoRow == null || Memo.Text == _memoRow.Note) return true;
+        if (_memoRow == null || Memo.Text == _memoRow.Note)
+        {
+            if (MemoError != null) SetMemoError(null);
+            return true;
+        }
         try
         {
             _tracking.SaveNote(_memoRow.Id, Memo.Text);
             _memoRow.Note = Memo.Text;
+            SetMemoError(null);
             NoteStatus.Text = "메모를 저장했습니다.";
             return true;
         }
         catch (Exception ex)
         {
-            NoteStatus.Text = "메모를 저장하지 못했습니다. " + ex.Message;
+            SetMemoError("메모를 저장하지 못했습니다. " + MainWindow.SaveFailureHint(ex, "기록 파일"));
             return false;
         }
+    }
+
+    private void SetMemoError(string? error)
+    {
+        NoteStatus.Text = error == null ? "" : "메모를 저장하지 못했습니다.";
+        if (MemoError == error) return;
+        MemoError = error;
+        MemoErrorChanged?.Invoke();
     }
 
     private void CopyHistoryCode_Click(object sender, RoutedEventArgs e)

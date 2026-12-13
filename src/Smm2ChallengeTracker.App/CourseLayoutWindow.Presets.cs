@@ -25,6 +25,16 @@ internal sealed partial class CourseLayoutWindow
 
         internal static string? FindName(SortedDictionary<string, LayoutPreset> presets, string signature) =>
             presets.FirstOrDefault(pair => pair.Value.Signature() == signature).Key;
+
+        internal void ApplyTo(CourseTrackingService service)
+        {
+            try { service.SetOverlayLayout(Elements, Width, Height, Font); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException("배치를 적용하지 못했습니다. " +
+                    MainWindow.SaveFailureHint(ex, "기록 파일"), ex);
+            }
+        }
     }
 
     private static string PresetPath => Path.Combine(App.DataDirectory, "overlay-presets.json");
@@ -44,9 +54,17 @@ internal sealed partial class CourseLayoutWindow
 
     private static void WritePresets(SortedDictionary<string, LayoutPreset> presets)
     {
-        Directory.CreateDirectory(App.DataDirectory);
-        File.WriteAllText(PresetPath + ".tmp", JsonSerializer.Serialize(presets));
-        File.Move(PresetPath + ".tmp", PresetPath, true);
+        try
+        {
+            Directory.CreateDirectory(App.DataDirectory);
+            File.WriteAllText(PresetPath + ".tmp", JsonSerializer.Serialize(presets));
+            File.Move(PresetPath + ".tmp", PresetPath, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("프리셋을 저장하지 못했습니다.\n" +
+                MainWindow.SaveFailureHint(ex, "프리셋 파일"), ex);
+        }
     }
 
     private void BindPresets()
@@ -99,12 +117,20 @@ internal sealed partial class CourseLayoutWindow
         PresetName.ToolTip = name;
     }
 
+    internal static string EditorError(Exception error) => error switch
+    {
+        JsonException or InvalidDataException => "프리셋 파일을 읽지 못했습니다. 파일 형식을 확인해 주세요.",
+        IOException or UnauthorizedAccessException => MainWindow.SaveFailureHint(error, "프리셋 파일"),
+        ArgumentException or InvalidOperationException => error.Message,
+        _ => $"배치를 처리하지 못했습니다. (오류 코드 0x{error.HResult:X8})"
+    };
+
     private void FindCurrentPreset()
     {
         try { SetPresetName(LayoutPreset.FindName(ReadPresets(), _publishedLayout)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            ShowNotice("프리셋 목록을 읽지 못했습니다. " + ex.Message);
+            ShowNotice(EditorError(ex));
         }
     }
 
@@ -136,7 +162,7 @@ internal sealed partial class CourseLayoutWindow
             {
                 var state = new TextBlock
                 {
-                    Text = applied ? "방송 중" : "편집 중",
+                    Text = applied ? "적용 중" : "편집 중",
                     FontSize = 12,
                     Margin = new Thickness(6, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center
@@ -177,7 +203,7 @@ internal sealed partial class CourseLayoutWindow
         try { action(); }
         catch (Exception ex)
         {
-            PresetError.Text = ex.Message;
+            PresetError.Text = EditorError(ex);
             PresetError.Visibility = Visibility.Visible;
         }
     }

@@ -20,6 +20,7 @@
     <SolidColorBrush x:Key="AccentBrush" Color="#FFD02E"/>
     <SolidColorBrush x:Key="OnAccentBrush" Color="#1A1A1A"/>
     <SolidColorBrush x:Key="SuccessBrush" Color="#7FDBA0"/>
+    <SolidColorBrush x:Key="SuccessFillBrush" Color="#1F3A2B"/>
     <SolidColorBrush x:Key="WarningBrush" Color="#FFA36B"/>
     <SolidColorBrush x:Key="WarningFillBrush" Color="#3B281D"/>
     <SolidColorBrush x:Key="DangerBrush" Color="#FF9C9C"/>
@@ -160,6 +161,10 @@
       <Setter Property="Foreground" Value="{StaticResource OnAccentBrush}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
+    <!-- The choice that changes the broadcast, next to a plain button that leaves it alone. -->
+    <Style x:Key="CorrectionButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+      <Setter Property="Background" Value="{StaticResource WarningBrush}"/>
+    </Style>
     <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="MinHeight" Value="28"/>
@@ -203,10 +208,9 @@
       </Style.Triggers>
     </Style>
     <Style TargetType="DataGridColumnHeader">
-      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Background" Value="{StaticResource PanelBrush}"/>
       <Setter Property="Foreground" Value="{StaticResource LabelBrush}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
-      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Padding" Value="6,0"/>
       <Setter Property="FontSize" Value="12"/>
     </Style>
@@ -217,19 +221,20 @@
       <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Style>
     <DataTemplate x:Key="PlayResult">
-      <TextBlock Text="{Binding Result}" Margin="6,0" VerticalAlignment="Center">
-        <TextBlock.Style>
-          <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource LabelBrush}"/>
-            <Style.Triggers>
-              <DataTrigger Binding="{Binding Result}" Value="클리어">
-                <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-              </DataTrigger>
-            </Style.Triggers>
-          </Style>
-        </TextBlock.Style>
-      </TextBlock>
+      <Border x:Name="Badge" Background="{StaticResource ControlBrush}" CornerRadius="4" Padding="7,3"
+              Margin="6,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+        <TextBlock x:Name="Label" Text="{Binding Result}" FontSize="12" Foreground="{StaticResource LabelBrush}"/>
+      </Border>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Result}" Value="클리어">
+          <Setter TargetName="Badge" Property="Background" Value="{StaticResource SuccessFillBrush}"/>
+          <Setter TargetName="Label" Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Result}" Value="나감">
+          <Setter TargetName="Badge" Property="Background" Value="{StaticResource WarningFillBrush}"/>
+          <Setter TargetName="Label" Property="Foreground" Value="{StaticResource WarningBrush}"/>
+        </DataTrigger>
+      </DataTemplate.Triggers>
     </DataTemplate>
     <Style x:Key="NumberHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
       <Setter Property="HorizontalContentAlignment" Value="Right"/>
@@ -452,6 +457,53 @@
                     </Track.Thumb>
                     <Track.IncreaseRepeatButton>
                       <RepeatButton Command="ScrollBar.PageDownCommand"/>
+                    </Track.IncreaseRepeatButton>
+                  </Track>
+                </Grid>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Height" Value="12"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent">
+                  <Grid.Resources>
+                    <Style TargetType="RepeatButton">
+                      <Setter Property="Focusable" Value="False"/>
+                      <Setter Property="Template">
+                        <Setter.Value>
+                          <ControlTemplate TargetType="RepeatButton">
+                            <Border Background="Transparent"/>
+                          </ControlTemplate>
+                        </Setter.Value>
+                      </Setter>
+                    </Style>
+                  </Grid.Resources>
+                  <Track x:Name="PART_Track" Orientation="Horizontal">
+                    <Track.DecreaseRepeatButton>
+                      <RepeatButton Command="ScrollBar.PageLeftCommand"/>
+                    </Track.DecreaseRepeatButton>
+                    <Track.Thumb>
+                      <Thumb Background="#5C5C5C" MinWidth="22">
+                        <Thumb.Template>
+                          <ControlTemplate TargetType="Thumb">
+                            <Border Background="Transparent" Padding="1,3">
+                              <Border x:Name="Grip" Background="{TemplateBinding Background}" CornerRadius="3"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                              <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Grip" Property="Background" Value="{StaticResource LabelBrush}"/>
+                              </Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Thumb.Template>
+                      </Thumb>
+                    </Track.Thumb>
+                    <Track.IncreaseRepeatButton>
+                      <RepeatButton Command="ScrollBar.PageRightCommand"/>
                     </Track.IncreaseRepeatButton>
                   </Track>
                 </Grid>

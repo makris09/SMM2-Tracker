@@ -1,4 +1,8 @@
 using System.ComponentModel;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text.Json;
 using System.Windows;
 using Smm2ChallengeTracker.App.Services;
 
@@ -108,6 +112,15 @@ public partial class MainWindow
             {
                 PasswordHint.Text = "OBS에 연결했습니다. 암호는 저장하지 못했습니다.";
             }
+        }
+        catch (Exception ex) when (ex is WebSocketException or SocketException or HttpRequestException or OperationCanceledException)
+        {
+            throw new InvalidOperationException(
+                "OBS에 연결하지 못했습니다. OBS와 WebSocket 서버가 켜져 있는지, 주소와 포트가 맞는지 확인해 주세요.", ex);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException)
+        {
+            throw new InvalidOperationException("OBS 응답을 읽지 못했습니다. WebSocket 서버 주소와 포트를 확인해 주세요.", ex);
         }
         finally
         {

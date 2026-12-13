@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
@@ -22,10 +23,12 @@ public partial class MainWindow
     private EndlessGraph? _graph;
     private void Navigate(FrameworkElement page, Button button)
     {
-        // Leaving settings saves them. Keep a message only when a value could not be saved.
-        CourseActionStatus.Text = SettingsHost.IsVisible ? SaveChangedOptions() ?? "" : "";
+        CourseActionStatus.Text = "";
+        if (SettingsHost.IsVisible) TrySaveOptions();
+        if (HistoryHost.IsVisible) _history?.KeepMemo();
         foreach (var item in new FrameworkElement[] { GamePanel, HistoryHost, GraphHost, SettingsHost, EditorHost })
             item.Visibility = item == page ? Visibility.Visible : Visibility.Collapsed;
+        if (_invalidOption != null) UpdateSaveAlert();
         UpdateNavigation();
         foreach (var item in new[] { GameButton, HistoryButton, GraphButton, UrlsButton, SettingsButton })
         {
@@ -64,7 +67,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             QuickPresets.ItemsSource = null;
-            PresetInfo.Text = "프리셋을 읽지 못했습니다. " + ex.Message;
+            PresetInfo.Text = CourseLayoutWindow.EditorError(ex);
         }
 
         var visibility = QuickPresets.HasItems ? Visibility.Visible : Visibility.Collapsed;
@@ -86,18 +89,23 @@ public partial class MainWindow
             if (!CourseLayoutWindow.ReadPresets().TryGetValue(name, out var preset))
             { RefreshQuickPresets(); return; }
             if (_courseLayoutWindow?.MayClose() == false) return;
-            _courseTracking.SetOverlayLayout(preset.Elements, preset.Width, preset.Height, preset.Font);
+            preset.ApplyTo(_courseTracking);
             EditorHost.Content = null;
             _courseLayoutWindow = null;
             RenderCourseState();
             RefreshQuickPresets();
             PresetInfo.Text = $"‘{name}’ 배치를 방송에 적용했습니다.";
         }
-        catch (Exception ex) { PresetInfo.Text = "적용하지 못했습니다. " + ex.Message; }
+        catch (Exception ex) { PresetInfo.Text = CourseLayoutWindow.EditorError(ex); }
     }
     private void History_Click(object sender, RoutedEventArgs e)
     {
-        if (_history == null) HistoryHost.Content = _history = new PlayHistoryWindow(_courseTracking);
+        if (_history == null)
+        {
+            _history = new PlayHistoryWindow(_courseTracking);
+            _history.MemoErrorChanged += UpdateSaveAlert;
+            HistoryHost.Content = _history;
+        }
         else _history.Reload();
         Navigate(HistoryHost, HistoryButton);
     }
@@ -150,9 +158,10 @@ public partial class MainWindow
         {
             if (_courseCloseReady) return;
             args.Cancel = true;
+            if (!IsEnabled) return;
+            if (!TrySaveEdits() && (isolated || !ConfirmDiscardEdits())) return;
             if (!isolated && _courseLayoutWindow?.MayClose() == false) return;
-            SaveChangedOptions();
-            _history?.KeepMemo();
+            IsEnabled = false;
             _courseUiTimer.Stop();
             try
             {
@@ -160,8 +169,9 @@ public partial class MainWindow
             }
             catch (Exception ex)
             {
+                IsEnabled = true;
                 Game_Click(this, new RoutedEventArgs());
-                CourseActionStatus.Text = "기록을 저장하지 못했습니다. " + ex.Message;
+                CourseActionStatus.Text = "기록을 저장하지 못했습니다. " + SaveFailureHint(ex, "기록 파일");
                 _courseUiTimer.Start();
                 return;
             }
@@ -171,6 +181,14 @@ public partial class MainWindow
             await Dispatcher.InvokeAsync(Close);
         };
     }
+
+    private bool ConfirmDiscardEdits()
+    {
+        var message = SaveAlertText.Text + "\n\n저장하지 못한 변경 사항을 버리고 닫을까요?";
+        return MessageBox.Show(this, message, "저장 실패", MessageBoxButton.YesNo,
+            MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    }
+
     private void ShowCourseWindow(bool urls)
     {
         CourseSettingsPanel.Visibility = urls ? Visibility.Collapsed : Visibility.Visible;
@@ -185,41 +203,128 @@ public partial class MainWindow
     private void CourseSettings_Click(object sender, RoutedEventArgs e) => ShowCourseWindow(false);
     private void CourseUrls_Click(object sender, RoutedEventArgs e) => ShowCourseWindow(true);
     private CourseConnectionSettings? _storedOptions;
+    private string? _optionsError;
+    private Control? _invalidOption;
 
-    // Settings save as soon as a field is left. A running capture keeps the options it started with.
+    private sealed class InvalidOptionException(Control input, string message) : ArgumentException(message)
+    {
+        public Control Input { get; } = input;
+    }
+
+    // Enter and focus loss save the same fields. Manual corrections have their own apply buttons.
     private void WatchOptions()
     {
         try { _storedOptions = CourseOptions(); }
         catch (ArgumentException) { }
         CourseSettingsPanel.AddHandler(LostKeyboardFocusEvent,
-            new System.Windows.Input.KeyboardFocusChangedEventHandler((_, _) => ReportOptions()));
+            new KeyboardFocusChangedEventHandler((_, _) => ReportOptions()));
+        foreach (var input in new Control[] { CourseObsAddress, CourseSourceInput, CourseCaptureIntervalInput,
+                     CourseTesseractInput, CourseLanguagesInput, CourseImageInput })
+            input.PreviewKeyDown += OptionKeyDown;
         DetectShortFadesInput.Click += (_, _) => ReportOptions();
         CourseSourceInput.DropDownClosed += (_, _) => ReportOptions();
         CourseCaptureIntervalInput.DropDownClosed += (_, _) => ReportOptions();
     }
 
+    private void OptionKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is ComboBox { IsDropDownOpen: true }) return;
+        e.Handled = true;
+        ReportOptions();
+    }
+
     private void ReportOptions()
     {
         var before = _storedOptions;
-        var error = SaveChangedOptions();
-        if (error != null) CourseActionStatus.Text = error;
-        else if (before != _storedOptions)
+        if (TrySaveOptions() && before != _storedOptions)
             CourseActionStatus.Text = CaptureLabel.Text == "캡처 중지"
                 ? "설정을 저장했습니다. 다음 캡처부터 적용됩니다." : "설정을 저장했습니다.";
     }
 
-    private string? SaveChangedOptions()
+    private bool TrySaveOptions()
     {
         try
         {
             var options = CourseOptions();
             if (options != _storedOptions) SaveCourseOptions(options);
-            return null;
+            else SetOptionsError(null);
+            return true;
         }
         catch (Exception ex)
         {
-            return "설정을 저장하지 못했습니다. " + ex.Message;
+            CourseActionStatus.Text = "";
+            var invalid = ex as InvalidOptionException;
+            var hint = invalid?.Message ?? SaveFailureHint(ex, "설정 파일");
+            SetOptionsError("설정을 저장하지 못했습니다. " + hint, invalid?.Input);
+            return false;
         }
+    }
+
+    internal static string SaveFailureHint(Exception error, string file)
+    {
+        // Use the Windows error code, not the system language or a path in the exception message.
+        return error switch
+        {
+            IOException when (error.HResult & 0xffff) is 32 or 33 =>
+                $"{file}을 사용 중입니다. 잠시 후 다시 저장해 주세요.",
+            // Replacing an open destination with File.Move can also return access denied.
+            UnauthorizedAccessException => $"{file}을 사용 중이거나 수정 권한이 없습니다.",
+            IOException when (error.HResult & 0xffff) is 39 or 112 =>
+                "저장 공간이 부족합니다. 공간을 확보한 뒤 다시 저장해 주세요.",
+            DirectoryNotFoundException => "저장 폴더가 있는지 확인해 주세요.",
+            _ => $"잠시 후 다시 저장해 주세요. (오류 코드 0x{error.HResult:X8})"
+        };
+    }
+
+    private void SetOptionsError(string? error, Control? invalidOption = null)
+    {
+        if (_optionsError == error && _invalidOption == invalidOption) return;
+        _optionsError = error;
+        _invalidOption = invalidOption;
+        UpdateSaveAlert();
+    }
+
+    private void UpdateSaveAlert()
+    {
+        // Keep failed saves visible across tabs, independent of transient action messages.
+        var errors = new[] { _optionsError, _history?.MemoError };
+        SaveAlertText.Text = string.Join(Environment.NewLine, errors.Where(error => error != null));
+        FixSetting.Visibility = _invalidOption == null ? Visibility.Collapsed : Visibility.Visible;
+        FixSetting.Content = CourseSettingsPanel.IsVisible ? "입력칸으로 이동" : "설정 열기";
+        RetrySave.Visibility = _invalidOption == null || _history?.MemoError != null
+            ? Visibility.Visible : Visibility.Collapsed;
+        RetrySave.Content = _invalidOption == null ? "다시 저장" : "메모 다시 저장";
+        SaveAlert.Visibility = SaveAlertText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void FixSetting_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CourseSettingsPanel.IsVisible) ShowCourseWindow(false);
+        if (_invalidOption is not { } input) return;
+        SettingsScroll.UpdateLayout();
+        input.BringIntoView();
+        var editor = input is ComboBox combo
+            ? combo.Template.FindName("PART_EditableTextBox", combo) as TextBox
+            : input as TextBox;
+        if (editor == null) input.Focus();
+        else
+        {
+            editor.Focus();
+            editor.SelectAll();
+        }
+    }
+
+    private bool TrySaveEdits()
+    {
+        var optionsSaved = TrySaveOptions();
+        var memoSaved = _history?.KeepMemo() ?? true;
+        return optionsSaved && memoSaved;
+    }
+
+    private void RetrySave_Click(object sender, RoutedEventArgs e)
+    {
+        if (_invalidOption != null) _history?.KeepMemo();
+        else TrySaveEdits();
     }
 
     private void CopyText_Click(object sender, RoutedEventArgs e)
@@ -368,14 +473,17 @@ public partial class MainWindow
     };
     private void SaveCourseOptions(CourseConnectionSettings settings)
     {
-        if (!string.IsNullOrEmpty(settings.Address)) ObsWebSocketClient.ParseAddress(settings.Address);
+        if (settings.Address.Length > 0 && ObsWebSocketClient.ValidateAddress(settings.Address, out var error) == null)
+            throw new InvalidOptionException(CourseObsAddress, error);
         Directory.CreateDirectory(Path.GetDirectoryName(CourseOptionsPath)!);
         File.WriteAllText(CourseOptionsPath + ".tmp", JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(CourseOptionsPath + ".tmp", CourseOptionsPath, true);
         _storedOptions = settings;
+        SetOptionsError(null);
     }
     private async void CourseConnect_Click(object sender, RoutedEventArgs e)
     {
+        var connected = false;
         try
         {
             _loadingSources = true;
@@ -383,6 +491,7 @@ public partial class MainWindow
             CourseCaptureButton.IsEnabled = false;
             CourseActionStatus.Text = "OBS에서 소스 목록을 불러오는 중입니다…";
             await ConnectObsAsync(CourseObsAddress.Text.Trim());
+            connected = true;
             var result = await _courseObs.RequestAsync("GetInputList");
             var selected = CourseSourceInput.Text;
             CourseSourceInput.ItemsSource = result.GetProperty("inputs").EnumerateArray()
@@ -396,7 +505,9 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            CourseActionStatus.Text = "OBS에 연결하지 못했습니다. " + ex.Message;
+            CourseActionStatus.Text = connected
+                ? "OBS에서 소스 목록을 불러오지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요."
+                : ex.Message;
         }
         finally
         {
@@ -407,7 +518,7 @@ public partial class MainWindow
     private int ReadCaptureInterval()
     {
         if (!double.TryParse(CourseCaptureIntervalInput.Text, out var seconds) || !double.IsFinite(seconds) || seconds < .1 || seconds > 10)
-            throw new ArgumentException("캡처 간격은 0.1~10초로 입력하세요.");
+            throw new InvalidOptionException(CourseCaptureIntervalInput, "캡처 간격은 0.1~10초로 입력하세요.");
         return (int)Math.Round(seconds * 1000);
     }
     private bool _loadingSources;
@@ -563,7 +674,6 @@ public partial class MainWindow
     {
         CourseImageInput.Clear();
         ReportOptions();
-        CourseActionStatus.Text = "OBS 영상 소스를 사용합니다.";
     }
 
     private void CourseCorrect_Click(object sender, RoutedEventArgs e)
@@ -599,6 +709,14 @@ public partial class MainWindow
         RenderDashboard(JsonSerializer.SerializeToElement(_courseTracking.Snapshot()), _courseObs.Connected);
         if (GraphHost.IsVisible) _graph?.UpdateIfChanged();
     }
+    // Long play times shrink the big numbers to fit. Their captions stay readable.
+    private void KeepCaptionSize(object sender, SizeChangedEventArgs e)
+    {
+        if (MainStats.ActualWidth == 0 || MainStatsBox.ActualWidth == 0) return;
+        var scale = Math.Min(1, MainStatsBox.ActualWidth / MainStats.ActualWidth);
+        TimeCaption.FontSize = DeathsCaption.FontSize = FontSize / scale;
+    }
+
     private void RenderDashboard(JsonElement data, bool obsConnected)
     {
         var tracking = data.GetProperty("Tracking").GetBoolean();
@@ -639,7 +757,17 @@ public partial class MainWindow
         CourseTime.Text = active ? CourseRun.FormatPlayTime(course.GetProperty("ElapsedSeconds").GetDouble()) : "00:00:00";
         CourseAttempt.Text = active ? course.GetProperty("Attempt").GetInt32().ToString() : "";
         CourseDeaths.Text = active ? course.GetProperty("Deaths").GetInt32().ToString() : "0";
-        MainStats.Opacity = active ? 1 : .4;
+        // The last numbers stay after capture stops mid-map. A pause in the game keeps capturing.
+        var stopped = active && !tracking;
+        StoppedText.Text = stopped ? "캡처 중지됨" : "";
+        StoppedNotice.Visibility = stopped ? Visibility.Visible : Visibility.Hidden;
+        CourseTime.Opacity = DeathsValue.Opacity = !active ? .4 : stopped ? .6 : 1;
+        if (stopped && !_captureChanging)
+        {
+            CaptureStatus.Text = "■ 캡처 중지됨";
+            CaptureStatus.SetResourceReference(TextBlock.ForegroundProperty, "WarningBrush");
+            CompactCapture.Text = "■\n중지됨";
+        }
         AttemptStat.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         var detected = DescribeSignal(data.GetProperty("Detected").GetString());
         var interval = data.GetProperty("IntervalMs").GetInt32() / 1000.0;

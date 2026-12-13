@@ -6,10 +6,25 @@
         FontFamily="{StaticResource TrackerFont}" Typography.NumeralAlignment="Tabular"
         UseLayoutRounding="True">
   <Grid Background="{StaticResource PageBrush}">
+    <Grid.RowDefinitions>
+      <RowDefinition/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="Auto"/>
       <ColumnDefinition/>
     </Grid.ColumnDefinitions>
+    <Border x:Name="SaveAlert" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
+            Background="{StaticResource WarningFillBrush}" Padding="14,6">
+      <DockPanel>
+        <Button x:Name="FixSetting" DockPanel.Dock="Right" Content="설정 열기" Click="FixSetting_Click"
+                Visibility="Collapsed" Margin="12,0,0,0"/>
+        <Button x:Name="RetrySave" DockPanel.Dock="Right" Content="다시 저장" Click="RetrySave_Click" Margin="12,0,0,0"/>
+        <TextBlock x:Name="SaveAlertText" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}"
+                   TextWrapping="Wrap" MaxHeight="60" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Assertive"/>
+      </DockPanel>
+    </Border>
     <Border x:Name="Navigation" Width="178" Background="{StaticResource RailBrush}" Padding="14,24">
       <DockPanel>
         <StackPanel DockPanel.Dock="Bottom" ToolTipService.ShowOnDisabled="True">
@@ -110,15 +125,16 @@
               <ColumnDefinition/>
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
-              <StackPanel x:Name="MainStats" Orientation="Horizontal">
+            <Viewbox x:Name="MainStatsBox" StretchDirection="DownOnly" HorizontalAlignment="Left"
+                     SizeChanged="KeepCaptionSize">
+              <StackPanel x:Name="MainStats" Orientation="Horizontal" SizeChanged="KeepCaptionSize">
                 <StackPanel Margin="0,0,56,0">
-                  <TextBlock Text="플레이 시간" Style="{StaticResource Caption}"/>
+                  <TextBlock x:Name="TimeCaption" Text="플레이 시간" Style="{StaticResource Caption}"/>
                   <TextBlock x:Name="CourseTime" FontSize="64" FontWeight="Bold"/>
                 </StackPanel>
                 <StackPanel>
-                  <TextBlock Text="사망 횟수" Style="{StaticResource Caption}"/>
-                  <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="DeathsCaption" Text="사망 횟수" Style="{StaticResource Caption}"/>
+                  <StackPanel x:Name="DeathsValue" Orientation="Horizontal">
                     <Image x:Name="DeathIcon" Width="42" Height="42" VerticalAlignment="Center"
                            RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                     <TextBlock Text="×" FontSize="36" FontWeight="Bold" Margin="12,0"
@@ -128,9 +144,16 @@
                 </StackPanel>
               </StackPanel>
             </Viewbox>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,0,11">
+            <!-- Hidden rather than collapsed, so the scoreboard keeps its height. -->
+            <StackPanel x:Name="StoppedNotice" Grid.Column="1" Orientation="Horizontal" Visibility="Hidden"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="32,0,0,0">
+              <Rectangle Width="11" Height="11" Fill="{StaticResource WarningBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBlock x:Name="StoppedText" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}"
+                         AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,30,0,11">
               <StackPanel x:Name="AttemptStat" Margin="32,0,0,0">
-                <TextBlock Text="회차" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="AttemptStatCaption" Text="회차" Style="{StaticResource Caption}"/>
                 <TextBlock x:Name="CourseAttempt" FontSize="22" FontWeight="SemiBold"/>
               </StackPanel>
               <StackPanel x:Name="LivesStat" Margin="32,0,0,0">
@@ -154,7 +177,7 @@
               <Button x:Name="QuickKeep" Click="ReviewDecision_Click" Padding="12,5"
                       Visibility="{Binding Visibility, ElementName=ApplyMapButton}"
                       Tag="{Binding Tag, ElementName=ApplyMapButton}" Content="{Binding Content, ElementName=KeepMapButton}"/>
-              <Button x:Name="QuickApply" Click="ReviewDecision_Click" Margin="0"
+              <Button x:Name="QuickApply" Click="ReviewDecision_Click" Margin="0" Style="{StaticResource CorrectionButton}"
                       Visibility="{Binding Visibility, ElementName=ApplyMapButton}" Padding="12,5"
                       Tag="{Binding Tag, ElementName=ApplyMapButton}" Content="{Binding Content, ElementName=ApplyMapButton}"/>
             </StackPanel>
@@ -187,12 +210,12 @@
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="결과" Width="72" CellTemplate="{StaticResource PlayResult}"/>
-              <DataGridTextColumn Header="회차" Binding="{Binding Attempt}" Width="48"
+              <DataGridTemplateColumn Header="결과" Width="72" MinWidth="72" CellTemplate="{StaticResource PlayResult}"/>
+              <DataGridTextColumn Header="회차" Binding="{Binding Attempt}" Width="48" MinWidth="48"
                                   HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
-              <DataGridTextColumn Header="플레이 시간" Binding="{Binding DurationText}" Width="86"
+              <DataGridTextColumn Header="플레이 시간" Binding="{Binding DurationText}" Width="86" MinWidth="86"
                                   HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
-              <DataGridTextColumn Header="사망" Binding="{Binding Deaths}" Width="52"
+              <DataGridTextColumn Header="사망" Binding="{Binding Deaths}" Width="52" MinWidth="52"
                                   HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
             </DataGrid.Columns>
           </DataGrid>
@@ -328,6 +351,7 @@
                         Visibility="{Binding Visibility, ElementName=ApplyMapButton}"
                         ToolTip="방송에 표시된 값을 그대로 두고 안내를 닫습니다."/>
                 <Button x:Name="ApplyMapButton" Visibility="Collapsed" Click="ReviewDecision_Click"
+                        Style="{StaticResource CorrectionButton}"
                         ToolTip="지도에서 읽은 숫자로 방송 표시를 바꿉니다."/>
               </WrapPanel>
             </StackPanel>

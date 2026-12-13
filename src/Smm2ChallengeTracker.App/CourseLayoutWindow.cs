@@ -93,7 +93,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
         catch (Exception ex)
         {
             UpdateSegments();
-            ShowNotice(ex.Message);
+            ShowNotice(EditorError(ex));
         }
     }
 
@@ -481,7 +481,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
     internal void ApplyAndClose()
     {
         CommitInputs();
-        _service.SetOverlayLayout(Elements, (int)Surface.Width, (int)Surface.Height, _font);
+        new LayoutPreset((int)Surface.Width, (int)Surface.Height, Elements, _font).ApplyTo(_service);
         _saved = Signature();
         UpdateStatus();
         Applied?.Invoke();

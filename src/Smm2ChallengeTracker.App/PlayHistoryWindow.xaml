@@ -74,19 +74,24 @@
                 Foreground="{StaticResource TextBrush}" BorderThickness="0"
                 RowHeight="39" ColumnHeaderHeight="38" SelectionUnit="FullRow">
         <DataGrid.Columns>
-          <DataGridTextColumn Header="맵 코드" Binding="{Binding Code}" Width="111"
+          <DataGridTextColumn Header="맵 코드" Binding="{Binding Code}" Width="100" MinWidth="100"
                               ElementStyle="{StaticResource TableText}"/>
-          <DataGridTextColumn Header="맵 제목" Binding="{Binding Title}" Width="2*" MinWidth="110"
-                              ElementStyle="{StaticResource TableText}"/>
-          <DataGridTemplateColumn Header="결과" SortMemberPath="Result" Width="78"
+          <DataGridTextColumn Header="맵 제목" Binding="{Binding Title}" Width="2*" MinWidth="100">
+            <DataGridTextColumn.ElementStyle>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource TableText}">
+                <Setter Property="ToolTip" Value="{Binding Details}"/>
+              </Style>
+            </DataGridTextColumn.ElementStyle>
+          </DataGridTextColumn>
+          <DataGridTemplateColumn Header="결과" SortMemberPath="Result" Width="78" MinWidth="78"
                                   CellTemplate="{StaticResource PlayResult}"/>
-          <DataGridTextColumn Header="회차" Binding="{Binding Attempt}" Width="48"
+          <DataGridTextColumn Header="회차" Binding="{Binding Attempt}" Width="48" MinWidth="48"
                               HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
           <DataGridTextColumn Header="플레이 시간" Binding="{Binding DurationText}" SortMemberPath="Seconds"
-                              Width="92" HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
-          <DataGridTextColumn Header="사망" Binding="{Binding Deaths}" Width="54"
+                              Width="86" MinWidth="86" HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
+          <DataGridTextColumn Header="사망" Binding="{Binding Deaths}" Width="52" MinWidth="52"
                               HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
-          <DataGridTextColumn Header="모드" Binding="{Binding Mode}" Width="76">
+          <DataGridTextColumn Header="모드" Binding="{Binding Mode}" Width="70" MinWidth="70">
             <DataGridTextColumn.HeaderStyle>
               <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                 <Setter Property="Padding" Value="18,0,4,0"/>
@@ -99,10 +104,10 @@
             </DataGridTextColumn.ElementStyle>
           </DataGridTextColumn>
           <DataGridTextColumn Header="시작 일시" Binding="{Binding DateText}" SortMemberPath="Started"
-                              Width="140" ElementStyle="{StaticResource TableText}"/>
-          <DataGridTextColumn Header="제작자" Binding="{Binding Creator}" Width="*" MinWidth="80"
+                              Width="132" MinWidth="132" ElementStyle="{StaticResource TableText}"/>
+          <DataGridTextColumn x:Name="CreatorColumn" Header="제작자" Binding="{Binding Creator}" Width="*" MinWidth="80"
                               ElementStyle="{StaticResource TableText}"/>
-          <DataGridTextColumn Header="메모" Binding="{Binding Note}" Width="*" MinWidth="70"
+          <DataGridTextColumn x:Name="NoteColumn" Header="메모" Binding="{Binding Note}" Width="*" MinWidth="70"
                               ElementStyle="{StaticResource TableText}"/>
         </DataGrid.Columns>
       </DataGrid>
@@ -119,13 +124,19 @@
       </DockPanel>
       <DockPanel Margin="0,16,0,0">
         <TextBlock x:Name="NoteStatus" DockPanel.Dock="Right" Foreground="{StaticResource LabelBrush}"
-                   Margin="16,0,0,0" AutomationProperties.LiveSetting="Polite"/>
-        <TextBlock x:Name="MemoTarget" TextTrimming="CharacterEllipsis"
-                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                   VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.LiveSetting="Polite"/>
+        <!-- Left-aligned, so the code and its copy button follow the title and only the title is shortened. -->
+        <DockPanel HorizontalAlignment="Left" Height="30">
+          <Button x:Name="CopyHistoryCode" DockPanel.Dock="Right" Content="맵 코드 복사" Click="CopyHistoryCode_Click"
+                  Margin="10,0,0,0" Padding="10,3" MinHeight="30" ToolTipService.ShowOnDisabled="True"/>
+          <TextBlock x:Name="MemoCode" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"
+                     Foreground="{StaticResource LabelBrush}"/>
+          <TextBlock x:Name="MemoTarget" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
       </DockPanel>
-      <DockPanel Margin="0,6,0,0">
-        <Button x:Name="CopyHistoryCode" DockPanel.Dock="Right" Content="맵 코드 복사" Click="CopyHistoryCode_Click"
-                Margin="8,0,0,0" MinHeight="34" ToolTipService.ShowOnDisabled="True"/>
+      <DockPanel Margin="0,8,0,0">
+        <TextBlock Text="메모" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{StaticResource LabelBrush}"/>
         <TextBox x:Name="Memo" AutomationProperties.Name="플레이 메모" ToolTip="입력을 마치면 자동으로 저장합니다."
                  LostKeyboardFocus="Memo_Left" KeyDown="Memo_KeyDown"/>
       </DockPanel>
