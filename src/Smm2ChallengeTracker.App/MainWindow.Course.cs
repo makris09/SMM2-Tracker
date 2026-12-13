@@ -134,6 +134,19 @@ public partial class MainWindow
         try { SaveCourseOptions(CourseOptions()); CourseActionStatus.Text = "캡쳐 설정을 저장했습니다. 다음 캡쳐 시작부터 적용됩니다."; }
         catch (Exception ex) { CourseActionStatus.Text = "설정 저장 실패: " + ex.Message; }
     }
+    internal static string CopyText(string text, string success)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            return success;
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            return "클립보드를 사용할 수 없습니다. 잠시 후 다시 복사해 주세요.";
+        }
+    }
+
     private void InitializeCourseAnimationSettings()
     {
         var state = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
