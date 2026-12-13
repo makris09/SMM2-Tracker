@@ -15,25 +15,29 @@
   font-weight: 700;
 }
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
-body{font-family:"Malgun Gothic","Yu Gothic UI",sans-serif;font-weight:700;font-variant-numeric:tabular-nums;font-kerning:none;font-variant-ligatures:none;letter-spacing:.02em;color:#fff;paint-order:stroke fill;text-shadow:none;text-rendering:auto}
-/* Keep the original Noto advances for both unversioned presets and new layouts. */
+body{font-family:"Malgun Gothic","Yu Gothic UI",sans-serif;font-weight:700;font-kerning:none;font-variant-ligatures:none;color:#fff;text-rendering:auto}
+/* Match PreviewText in CourseLayoutWindow.Preview.cs. */
 body[data-font="Noto Sans KR"] {
   font-family: "Noto Sans KR", "Malgun Gothic", "Yu Gothic UI", sans-serif;
   --digit: .62em;
   --clock: .61em;
   --code: .68em;
+  --letter-m: .86em;
   --wide: .98em;
   --ink: .768em;
   --descent: .014em;
+  --x-rise: .199em;
 }
 body[data-font="Pretendard"] {
   font-family: Pretendard, "Malgun Gothic", "Yu Gothic UI", sans-serif;
   --digit: .66em;
   --clock: .66em;
   --code: .72em;
+  --letter-m: 1em;
   --wide: 1em;
   --ink: .727em;
   --descent: .01em;
+  --x-rise: .19em;
 }
 [hidden]{display:none!important}
 .metric{position:absolute;top:8px;left:8px;max-width:calc(100vw - 16px);padding:8px 12px;background:transparent}
@@ -42,7 +46,19 @@ body[data-font="Pretendard"] {
 .metric[data-direction="up"]{--slide-x:0px;--slide-y:-72px}
 .metric[data-direction="down"]{--slide-x:0px;--slide-y:72px}
 .metric[data-visible="false"]{opacity:0;transform:translate(var(--slide-x),var(--slide-y));pointer-events:none}
-.metric-value{-webkit-text-stroke:clamp(2px,.067em,5px) #000;font-size:64px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:0;padding:3px;white-space:nowrap}
+/* Older OBS browsers paint text strokes over the white fill. Keep the outline behind it. */
+.metric-value, .metric[data-kind="course-deaths"] .metric-value::after {
+  --edge: clamp(1px, .058em, 2.5px);
+  --corner: calc(var(--edge) * .707);
+  --negative-edge: calc(-1 * var(--edge));
+  --negative-corner: calc(-1 * var(--corner));
+  text-shadow:
+    var(--edge) 0 #000, var(--negative-edge) 0 #000,
+    0 var(--edge) #000, 0 var(--negative-edge) #000,
+    var(--corner) var(--corner) #000, var(--corner) var(--negative-corner) #000,
+    var(--negative-corner) var(--corner) #000, var(--negative-corner) var(--negative-corner) #000;
+}
+.metric-value{font-size:64px;line-height:1.15;padding:3px;white-space:nowrap}
 .metric-demo{font-size:15px;margin-top:5px}
 .metric[data-kind="course-code"] .metric-value{font-size:54px}
 .metric[data-kind="course-title"] .metric-value,.metric[data-kind="course-creator"] .metric-value,.metric[data-kind="course-status"] .metric-value,.metric[data-kind="course-mode"] .metric-value,.metric[data-kind="course-note"] .metric-value,.metric[data-kind="course-source"] .metric-value{font-size:34px;white-space:normal;overflow-wrap:anywhere}
@@ -52,31 +68,40 @@ body[data-font="Pretendard"] {
 .metric{top:0;left:0;max-width:none;width:max-content;padding:8px}
 .metric-value{display:flex;align-items:center;gap:.16em}
 .metric-character{display:inline-block;width:var(--digit);text-align:center}
-.metric[data-kind="course-code"] .metric-character{width:var(--code)}
-.metric[data-kind="course-code"] .wide-letter,
-body[data-font="Pretendard"] .metric[data-kind="course-code"] .letter-m{width:var(--wide)}
+.metric[data-kind="course-code"] .metric-character{width:var(--code);min-width:max-content}
+.metric[data-kind="course-code"] .wide-letter{width:var(--wide)}
+.metric[data-kind="course-code"] .letter-m{width:var(--letter-m)}
 .metric[data-kind="course-time"] .metric-character{width:var(--clock)}
 .metric[data-kind="course-code"] .separator{width:.42em}
 .metric[data-kind="course-time"] .separator{width:.34em}
 .metric-value::before{content:'';display:none;width:.85em;height:.85em;flex-shrink:0;background-size:contain;background-repeat:no-repeat;background-position:center}
 .metric[data-kind="course-deaths"] .metric-value::before{display:block;image-rendering:pixelated;background-size:114.285714% 114.285714%;background-image:url("data:image/png;base64,__MARIO_DEATH__")}
-.metric[data-kind="course-deaths"] .metric-value::after{content:'X';order:-1;font-size:.65em;-webkit-text-stroke:clamp(2px,.067em,5px) #000}
+/* Start on the digit baseline. Raise the smaller X by the difference in ink centers,
+   expressed in units of its own font size (65% of the digit). */
+.metric[data-kind="course-deaths"] .metric-value::after {
+  content: 'X';
+  order: -1;
+  font-size: .65em;
+  align-self: baseline;
+  position: relative;
+  bottom: var(--x-rise);
+}
 /* Ink height and descent come from the zero glyph in each embedded typeface. */
 .metric[data-kind="course-deaths"] .metric-value::before {
   order: -2;
   align-self: baseline;
-  width: calc(var(--ink) + clamp(2px,.067em,5px));
-  height: calc(var(--ink) + clamp(2px,.067em,5px));
+  width: calc(var(--ink) + 2 * var(--edge));
+  height: calc(var(--ink) + 2 * var(--edge));
   position: relative;
-  top: calc(var(--descent) + clamp(1px,.0335em,2.5px));
+  top: calc(var(--descent) + var(--edge));
 }
 .metric[data-kind="course-deaths"] .metric-value>span{align-self:baseline}
 #anchor{position:absolute;inset:0}
-body[data-center="true"] #anchor{display:flex;align-items:flex-start;justify-content:center}
+body[data-center="true"] #anchor{display:flex;align-items:center;justify-content:center}
 body[data-center="true"] .metric{position:relative;flex-shrink:0}
 body[data-right="true"] .metric{left:auto;right:0;max-width:100%}
 body[data-right="true"] .metric-value{justify-content:flex-end;text-align:right}
-body[data-auto="true"] #anchor{justify-content:flex-start}
+body[data-auto="true"] #anchor{align-items:flex-start;justify-content:flex-start}
 body[data-auto="true"] .metric-value{white-space:normal;overflow-wrap:anywhere}
 </style></head><body>
 <div id="anchor"><main id="root" class="metric" data-visible="false"><div class="metric-value" id="value">—</div><div class="metric-demo" id="demo" hidden>미리보기용 예시입니다.</div></main></div>
@@ -120,11 +145,10 @@ function fitText(){
  const iconWidth=key==='course-deaths' ? 1.55*px + Math.min(5,Math.max(2,.067*px)) : 0;
  const cellWidth=document.body.dataset.font==='Pretendard' ? (key==='course-code' ? .72 : .66) : .62;
  const width=(columns[key] ? columns[key]*cellWidth : 16)*px + iconWidth + 22;
- $('root').style.width=params.get('auto')==='1'||params.get('right')==='1'?'max-content':width+'px';
+ const fitContent=['auto','right','center'].some(option=>params.get(option)==='1');
+ $('root').style.width=fitContent?'max-content':width+'px';
  if(params.get('center')==='1'&&params.get('auto')!=='1'){
   $('root').style.maxWidth='100%';
-  const height=px*1.15+22;
-  $('root').style.marginTop=Math.max(0,(innerHeight-height)/2)+'px';
  }
 }
 window.addEventListener('resize',fitText);

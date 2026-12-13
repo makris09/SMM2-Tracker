@@ -114,14 +114,14 @@ internal sealed partial class CourseLayoutWindow
         var valueRow = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(new Border { Padding = new Thickness(3), Child = valueRow });
         var size = item.FontPoints * 96 / 72;
-        double iconSize = 0;
+        double prefix = 0;
         if (item.Kind == "course-deaths")
         {
             var digit = MeasureText(typeface, "0", size);
-            digit.LineHeight = size * 1.15;
+            digit.LineHeight = size * LineHeightFactor;
             var inkBounds = digit.BuildGeometry(new Point(0, 0)).Bounds;
-            var stroke = Math.Clamp(size * .067, 2, 5);
-            iconSize = inkBounds.Height + stroke;
+            var stroke = OutlineWidth(size);
+            var iconSize = inkBounds.Height + stroke;
             var icon = new Image
             {
                 Source = OverlayAssets.DeathIcon,
@@ -132,13 +132,19 @@ internal sealed partial class CourseLayoutWindow
             };
             RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.NearestNeighbor);
             valueRow.Children.Add(icon);
-            valueRow.Children.Add(new PreviewText(typeface, "X", size * .65, 0, double.PositiveInfinity) { Margin = new Thickness(0, 0, size * .16, 0) });
+            var multiplier = new PreviewText(typeface, "X", size * .65, 0, double.PositiveInfinity)
+            {
+                Margin = new Thickness(0, 0, size * .16, 0),
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            var digitCenter = inkBounds.Top + inkBounds.Height / 2;
+            multiplier.RenderTransform = new TranslateTransform(0, digitCenter - multiplier.InkCenter);
+            valueRow.Children.Add(multiplier);
+            multiplier.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            prefix = iconSize + size * .32 + multiplier.DesiredSize.Width;
         }
         var text = Sample(item.Kind);
-        var prefix = item.Kind == "course-deaths"
-            ? iconSize + size * .32 + MeasureText(typeface, "X", size * .65).WidthIncludingTrailingWhitespace + 1
-            : 0;
-        // Match the original Noto advances and the alternate face in course-overlay.html.
+        // Match the reserved advances in course-overlay.html.
         var cellWidth = item.Kind switch
         {
             "course-code" => size * (pretendard ? .72 : .68),
@@ -150,6 +156,12 @@ internal sealed partial class CourseLayoutWindow
         var available = item.AutoSize ? Math.Max(1, Surface.Width - 22 - prefix) : double.PositiveInfinity;
         var preview = new PreviewText(typeface, text, size, cellWidth, available, item.Kind, pretendard);
         valueRow.Children.Add(preview);
+        // CSS splits the extra line height equally above and below the font.
+        // WPF scales the baseline with the line height instead. Move the entire row,
+        // including the death icon, without changing its saved box.
+        var family = typeface.FontFamily;
+        var browserBaseline = size * (family.Baseline + (LineHeightFactor - family.LineSpacing) / 2);
+        valueRow.RenderTransform = new TranslateTransform(0, browserBaseline - preview.Baseline);
         if (item.AutoSize)
         {
             preview.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -215,37 +227,47 @@ internal sealed partial class CourseLayoutWindow
         }
     }
 
+    private const double LineHeightFactor = 1.15;
+
     private static FormattedText MeasureText(Typeface face, string text, double size) =>
         new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, size, Brushes.White, 1);
+
+    // Half the pen is covered by the fill. The visible half matches --edge in the browser.
+    private static double OutlineWidth(double fontSize) => 2 * Math.Clamp(fontSize * .058, 1, 2.5);
 
     private sealed class PreviewText : FrameworkElement
     {
         private readonly GeometryGroup _ink = new();
         private readonly Size _size;
         private readonly Pen _outline;
+        public double InkCenter => _ink.Bounds.Top + _ink.Bounds.Height / 2;
+        public double Baseline { get; }
 
         public PreviewText(Typeface face, string text, double fontSize, double cellWidth, double maxWidth,
             string kind = "", bool pretendard = false)
         {
-            _outline = new Pen(Brushes.Black, Math.Clamp(fontSize * .067, 2, 5)) { LineJoin = PenLineJoin.Round };
+            _outline = new Pen(Brushes.Black, OutlineWidth(fontSize)) { LineJoin = PenLineJoin.Round };
             VerticalAlignment = VerticalAlignment.Center;
-            double x = 0, height = fontSize * 1.15;
+            double x = 0, height = fontSize * LineHeightFactor;
             var parts = cellWidth > 0 ? text.Select(ch => ch.ToString()) : new[] { text };
             foreach (var part in parts)
             {
                 var run = MeasureText(face, part, fontSize);
-                run.LineHeight = fontSize * 1.15;
+                run.LineHeight = fontSize * LineHeightFactor;
+                if (x == 0) Baseline = run.Baseline;
                 if (cellWidth == 0 && double.IsFinite(maxWidth)) run.MaxTextWidth = maxWidth;
                 var advance = cellWidth > 0 && part.Length == 1 && (char.IsAsciiLetterOrDigit(part[0]) || part[0] is '-' or ':')
                     ? cellWidth : run.WidthIncludingTrailingWhitespace;
                 advance = (kind, part) switch
                 {
                     ("course-code", "W") => fontSize * (pretendard ? 1 : .98),
-                    ("course-code", "M") when pretendard => fontSize,
+                    ("course-code", "M") => fontSize * (pretendard ? 1 : .86),
                     ("course-code", "-") => fontSize * .42,
                     ("course-time", ":") => fontSize * .34,
                     _ => advance
                 };
+                if (kind == "course-code")
+                    advance = Math.Max(advance, run.WidthIncludingTrailingWhitespace);
                 _ink.Children.Add(run.BuildGeometry(new Point(x + (advance - run.WidthIncludingTrailingWhitespace) / 2, 0)));
                 x += advance;
                 height = Math.Max(height, run.Height);

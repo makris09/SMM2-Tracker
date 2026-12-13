@@ -31,12 +31,6 @@ let state={Tracking:false,IsRunning:false,IsCourseActive:true,Pending:false,IsEn
  assert.equal(await frameFor('clears').locator('#value').textContent(),'51클');checks.savedElementsDisplayTogether=true;
  assert.equal(await page.locator('iframe[data-id="death"]').evaluate(el=>el.style.left),'80px');
  assert.equal(await frameFor('death').locator('#value').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)),96);checks.coordinatesAndPointSize=true;
- const deathStyle=await frameFor('death').locator('#value').evaluate(el=>{
-  const style=getComputedStyle(el);
-  return {stroke:style.webkitTextStrokeWidth,color:style.webkitTextStrokeColor};
- });
- assert.equal(deathStyle.stroke,'5px');
- assert.equal(deathStyle.color,'rgb(0, 0, 0)');
  for(const [name,advance] of [['Noto Sans KR',.62],['Pretendard',.66]]){
   if(name==='Pretendard')state={...state,OverlayFont:name};
   const label=frameFor('title').locator('#value');
@@ -45,10 +39,10 @@ let state={Tracking:false,IsRunning:false,IsCourseActive:true,Pending:false,IsEn
   const ink=await label.evaluate(async (el,family)=>{
    const fonts=await document.fonts.load('700 38px "'+family+'"','맵 제목 508클');
    const style=getComputedStyle(el);
-   return [style.color,style.webkitTextStrokeColor,style.textShadow,
+   return [style.color,style.webkitTextStrokeWidth,style.textShadow.includes('rgb(0, 0, 0)'),
      style.fontFamily.split(',')[0].includes(family) && fonts.length===1];
   },name);
-  assert.deepEqual(ink,['rgb(255, 255, 255)','rgb(0, 0, 0)','none',true]);
+  assert.deepEqual(ink,['rgb(255, 255, 255)','0px',true,true]);
   const width=await frameFor('death').locator('.metric-character').first().evaluate(el=>el.getBoundingClientRect().width);
   assert.ok(Math.abs(width-96*advance)<.05);
   checks['embeddedFontAndAdvance:'+name]=true;
@@ -87,9 +81,12 @@ let state={Tracking:false,IsRunning:false,IsCourseActive:true,Pending:false,IsEn
    return groups;
   },sample.toString('base64'));
   assert.equal(inkBounds.length,3);
-  const [icon,,digit]=inkBounds;
+  const [icon,multiplier,digit]=inkBounds;
   assert.ok(Math.abs(icon.top-digit.top)<=1 && Math.abs(icon.bottom-digit.bottom)<=1,JSON.stringify({name,inkBounds}));
   checks['iconMatchesDigitInkHeight:'+name]=true;
+  const center=box=>(box.top+box.bottom)/2;
+  assert.ok(Math.abs(center(multiplier)-center(digit))<=1,JSON.stringify({name,inkBounds}));
+  checks['multiplierCenteredOnDigit:'+name]=true;
  }
  const stableBefore=await frameFor('death').locator('#value').evaluate(el=>{
   const r=el.getBoundingClientRect(),s=getComputedStyle(el);
@@ -189,6 +186,43 @@ let state={Tracking:false,IsRunning:false,IsCourseActive:true,Pending:false,IsEn
  for(const f of page.frames().filter(f=>f.parentFrame()))await f.evaluate(()=>document.fonts.ready);
  await page.waitForTimeout(550);
  await page.screenshot({path:path.join(out,'korean-counter-preview.png')});
+ await page.setViewportSize({width:1440,height:720});
+ const kinds=['code','time','clears','deaths','title','creator','status','mode','attempt','lives','note','source'];
+ state={...state,OverlayWidth:1440,OverlayHeight:720,EndlessLives:17,Error:'영상 연결 확인',
+   Activity:'플레이 중',Source:'캡처보드',Course:{...state.Course,Code:'JVP-9MB-MPF',Creator:'하늘별',Deaths:0},
+   OverlayLayout:kinds.map((kind,i)=>item(kind,'course-'+kind,i%2*720,Math.floor(i/2)*120,710,110,26))};
+ for(const name of ['Noto Sans KR','Pretendard']){
+  state={...state,OverlayFont:name};
+  await page.waitForFunction(font=>{
+   const frames=[...document.querySelectorAll('iframe')];
+   return frames.length===12 && frames.every(f=>f.contentDocument.body?.dataset.font===font);
+  },name);
+  for(const kind of kinds){
+   const value=frameFor(kind).locator('#value');
+   await value.waitFor({state:'visible'});
+   const style=await value.evaluate(async el=>{
+    await document.fonts.ready;
+    const css=getComputedStyle(el);
+    return [css.fontFamily.split(',')[0].replaceAll('"',''),css.fontWeight,css.webkitTextStrokeWidth,css.textShadow];
+   });
+   assert.deepEqual(style.slice(0,3),[name,'700','0px'],kind);
+   assert.match(style[3],/rgb\(0, 0, 0\)/,kind);
+  }
+  checks['allLayersUseSameOutline:'+name]=true;
+  for(const code of ['JVP-9MB-MPF','WMM-NHQ-DGW']){
+   state={...state,Course:{...state.Course,Code:code}};
+   const value=frameFor('code').locator('#value').filter({hasText:code});
+   await value.waitFor();
+   const overflow=await value.evaluate(el=>[...el.querySelectorAll('.metric-character')].filter(cell=>{
+    const range=document.createRange();
+    range.selectNodeContents(cell);
+    const glyph=range.getBoundingClientRect(),box=cell.getBoundingClientRect();
+    return glyph.left<box.left-.1 || glyph.right>box.right+.1;
+   }).map(cell=>cell.textContent));
+   assert.deepEqual(overflow,[],name+' '+code);
+  }
+  checks['wideCodeLettersFit:'+name]=true;
+ }
  assert.deepEqual(errors,[]);
  fs.writeFileSync(path.join(out,'combined-browser.json'),JSON.stringify({verifiedAt:new Date().toISOString(),checks,errors},null,2));console.log(JSON.stringify(checks));
  }finally{await browser.close()}
