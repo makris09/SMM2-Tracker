@@ -14,28 +14,15 @@ internal sealed partial class CourseLayoutWindow
     internal FontFamily PreviewFont => (FontFamily)FindResource(
         _font == OverlayFonts.Pretendard ? "TrackerFont" : "NotoFont");
 
-    internal static readonly (string Key, string Name, string Sample)[] Kinds =
-    [
-        ("course-time", "플레이 시간", "00:12:34"),
-        ("course-code", "맵 코드", "ABC-123-XYZ"),
-        ("course-clears", "어마챌 클리어 수", "50"),
-        ("course-deaths", "사망 횟수", "8"),
-        ("course-title", "맵 제목", "구름 위의 산책"),
-        ("course-creator", "제작자", "하늘별"),
-        ("course-status", "현재 상태", "플레이 중"),
-        ("course-mode", "모드", "어마챌"),
-        ("course-attempt", "회차", "1회차"),
-        ("course-lives", "목숨", "9"),
-        ("course-note", "오류 안내", "영상 연결 확인"),
-        ("course-source", "영상 소스", "캡처보드")
-    ];
+    private static OverlayMetric Metric(string key) =>
+        OverlayMetrics.Find(key) ?? throw new ArgumentException("지원하지 않는 요소입니다.");
 
-    private static string NameOf(string key) => Kinds.First(x => x.Key == key).Name;
+    private static string NameOf(string key) => Metric(key).Name;
 
     private string Sample(string key)
     {
         var text = DisplayText(key, _preview);
-        return string.IsNullOrWhiteSpace(text) ? Kinds.First(x => x.Key == key).Sample : text;
+        return string.IsNullOrWhiteSpace(text) ? Metric(key).Sample : text;
     }
 
     private static string DisplayText(string key, JsonElement data)
@@ -45,7 +32,7 @@ internal sealed partial class CourseLayoutWindow
         string Text(string name, string fallback = "") =>
             course.TryGetProperty(name, out var value) && !string.IsNullOrWhiteSpace(value.ToString())
                 ? value.ToString() : fallback;
-        var sample = Kinds.First(x => x.Key == key).Sample;
+        var sample = Metric(key).Sample;
         if (!active && key is "course-time" or "course-code" or "course-title" or "course-creator" or "course-deaths") return sample;
         return key switch
         {
@@ -134,9 +121,16 @@ internal sealed partial class CourseLayoutWindow
             var inkBounds = digit.BuildGeometry(new Point(0, 0)).Bounds;
             var stroke = Math.Clamp(size * .067, 2, 5);
             iconSize = inkBounds.Height + stroke;
-            var bitmap = OverlayServer.LoadMarioSprite();
-            var icon = new Image { Source = bitmap, Width = iconSize, Height = iconSize, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, Math.Max(0, inkBounds.Top - stroke / 2), size * .16, 0) };
-            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.NearestNeighbor); valueRow.Children.Add(icon);
+            var icon = new Image
+            {
+                Source = OverlayAssets.DeathIcon,
+                Width = iconSize,
+                Height = iconSize,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, Math.Max(0, inkBounds.Top - stroke / 2), size * .16, 0)
+            };
+            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.NearestNeighbor);
+            valueRow.Children.Add(icon);
             valueRow.Children.Add(new PreviewText(typeface, "X", size * .65, 0, double.PositiveInfinity) { Margin = new Thickness(0, 0, size * .16, 0) });
         }
         var text = Sample(item.Kind);
@@ -178,7 +172,16 @@ internal sealed partial class CourseLayoutWindow
     private sealed class LayerBox : Border
     {
         private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(194, 173, 255));
+        private static readonly Pen HoverEdge = new(Brushes.SlateGray, 2);
+        private static readonly Pen SelectionEdge = new(Accent, 4);
         private bool _selected;
+
+        static LayerBox()
+        {
+            Accent.Freeze();
+            HoverEdge.Freeze();
+            SelectionEdge.Freeze();
+        }
 
         public void SetSelected(bool selected)
         {
@@ -193,20 +196,19 @@ internal sealed partial class CourseLayoutWindow
             if (!_selected)
             {
                 if (IsMouseOver)
-                    context.DrawRectangle(null, new Pen(Brushes.SlateGray, 2), new Rect(0, 0, ActualWidth, ActualHeight));
+                    context.DrawRectangle(null, HoverEdge, new Rect(0, 0, ActualWidth, ActualHeight));
                 return;
             }
             var width = ActualWidth;
             var height = ActualHeight;
             var grip = Math.Min(14, Math.Min(width, height) / 4);
-            var edge = new Pen(Accent, 4);
-            context.DrawRectangle(null, edge, new Rect(2, 2, Math.Max(0, width - 4), Math.Max(0, height - 4)));
+            context.DrawRectangle(null, SelectionEdge, new Rect(2, 2, Math.Max(0, width - 4), Math.Max(0, height - 4)));
             foreach (var x in new[] { 0, (width - grip) / 2, width - grip })
             {
                 foreach (var y in new[] { 0, (height - grip) / 2, height - grip })
                 {
                     if (x == (width - grip) / 2 && y == (height - grip) / 2) continue;
-                    context.DrawRectangle(Brushes.White, edge, new Rect(x, y, grip, grip));
+                    context.DrawRectangle(Brushes.White, SelectionEdge, new Rect(x, y, grip, grip));
                 }
             }
         }

@@ -20,10 +20,8 @@ internal sealed class WindowsObsPasswords : IObsPasswordStore
 
     internal static string? Target(string address)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var server) ||
-            server.Scheme is not ("ws" or "wss") || server.UserInfo.Length != 0 ||
-            server.Query.Length != 0 || server.Fragment.Length != 0)
-            return null;
+        var server = ObsWebSocketClient.ValidateAddress(address, out _);
+        if (server == null) return null;
 
         // Windows compares target names without case. Preserve case-sensitive proxy paths.
         var target = "SMM2-Tracker/OBS/" + server.GetLeftPart(UriPartial.Authority);

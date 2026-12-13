@@ -34,9 +34,10 @@ internal sealed partial class CourseLayoutWindow : UserControl
         InitializeComponent();
         _service = service;
         _preview = JsonSerializer.SerializeToElement(service.OverlaySnapshot());
-        Elements = _preview.GetProperty("OverlayLayout").Deserialize<List<CourseOverlayElement>>() ?? [];
+        var layout = LayoutPreset.FromSnapshot(_preview);
+        Elements = layout.Elements;
         _selected = Elements.LastOrDefault()?.Id;
-        _font = OverlayFonts.Resolve(_preview.GetProperty("OverlayFont").GetString());
+        _font = layout.Font;
         FontChoice.ItemsSource = new[] { OverlayFonts.NotoSansKR, OverlayFonts.Pretendard };
         FontChoice.SelectedItem = _font;
         FontChoice.SelectionChanged += ChangeFont;
@@ -48,7 +49,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
             ["X"] = PositionX, ["Y"] = PositionY, ["Width"] = BoxWidth,
             ["Height"] = BoxHeight, ["FontPoints"] = FontInput
         };
-        SetCanvasSize(_preview.GetProperty("OverlayWidth").GetInt32(), _preview.GetProperty("OverlayHeight").GetInt32());
+        SetCanvasSize(layout.Width, layout.Height);
         foreach (var field in _fields.Values) BindNumber(field, false);
         BindNumber(ResolutionWidth, true);
         BindNumber(ResolutionHeight, true);
@@ -129,7 +130,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
 
     private void CreateTiles()
     {
-        foreach (var kind in Kinds)
+        foreach (var kind in OverlayMetrics.Kinds)
         {
             var value = Sample(kind.Key);
             var badge = new TextBlock
@@ -270,7 +271,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
     {
         CommitInputs();
         if (Elements.Count >= 30) throw new InvalidOperationException("요소는 최대 30개까지 추가할 수 있습니다.");
-        if (!Kinds.Any(x => x.Key == kind)) throw new ArgumentException("지원하지 않는 요소입니다.");
+        _ = Metric(kind);
         var item = new CourseOverlayElement { Kind = kind, AutoSize = true, FontPoints = 56 };
         CreateBox(item);
         var fits = PlaceInFreeSpace(item);
@@ -457,8 +458,8 @@ internal sealed partial class CourseLayoutWindow : UserControl
         Render();
     }
 
-    private string Signature() => JsonSerializer.Serialize(new LayoutPreset(
-        (int)Surface.Width, (int)Surface.Height, Elements, _font));
+    private string Signature() =>
+        new LayoutPreset((int)Surface.Width, (int)Surface.Height, Elements, _font).Signature();
 
     private void UpdateStatus()
     {

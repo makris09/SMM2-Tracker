@@ -22,11 +22,8 @@ internal static class EndlessMapReader
         if (!PurpleArea(frame, 20, 120, 1550, 1020, .35) ||
             !(PurpleArea(frame, 10, 180, 150, 920, .80) || PurpleArea(frame, 210, 1010, 1410, 1070, .80)))
             return default;
-        return new(true, ReadNumber(frame, true), ReadNumber(frame, false));
+        return new(true, ReadNumber(frame, Center), ReadNumber(frame, Corner));
     }
-
-    private static int Pixel(GameFrame frame, int x, int y) =>
-        ((y * frame.Height / 1080) * frame.Width + x * frame.Width / 1920) * 4;
 
     private static bool PurpleArea(GameFrame frame, int x0, int y0, int x1, int y1, double minimum)
     {
@@ -35,7 +32,7 @@ internal static class EndlessMapReader
         for (int y = y0 + 5; y < y1; y += 10)
         for (int x = x0 + 5; x < x1; x += 10)
         {
-            var i = Pixel(frame, x, y);
+            var i = frame.PixelOffset(x, y);
             int b = p[i], g = p[i + 1], r = p[i + 2];
             if (b - r > 30 && r - g > 9 && b > 90 && b - g > 56 && r is >= 59 and <= 149 && g is > 20 and < 105)
                 hits++;
@@ -45,16 +42,23 @@ internal static class EndlessMapReader
 
     // The title card, route and lobby draw the same digits at three scales.
     // Anchor to the multiplication sign, then read complete glyphs in order.
-    public static int? ReadCardLives(GameFrame frame) =>
-        ReadLives(frame, 945, 560, 410, 200, 122, 102, 35, 122, 33);
+    private readonly record struct LivesRegion(
+        int X, int Y, int Width, int Height, int DigitHeight, int Line, int CrossX, int CrossY, int CrossSize);
 
-    public static int? ReadMapLives(GameFrame frame, bool lobby) => lobby
-        ? ReadLives(frame, 260, 235, 140, 100, 41, 57, 31, 60, 22)
-        : ReadLives(frame, 130, 62, 186, 96, 59, 42, 35, 47, 32);
+    private static readonly LivesRegion Card = new(
+        X: 945, Y: 560, Width: 410, Height: 200, DigitHeight: 122, Line: 102, CrossX: 35, CrossY: 122, CrossSize: 33);
+    private static readonly LivesRegion Lobby = new(
+        X: 260, Y: 235, Width: 140, Height: 100, DigitHeight: 41, Line: 57, CrossX: 31, CrossY: 60, CrossSize: 22);
+    private static readonly LivesRegion Map = new(
+        X: 130, Y: 62, Width: 186, Height: 96, DigitHeight: 59, Line: 42, CrossX: 35, CrossY: 47, CrossSize: 32);
 
-    private static int? ReadLives(GameFrame frame, int x, int y, int width, int height,
-        int digitHeight, int line, int crossX, int crossY, int crossSize)
+    public static int? ReadCardLives(GameFrame frame) => ReadLives(frame, Card);
+
+    public static int? ReadMapLives(GameFrame frame, bool lobby) => ReadLives(frame, lobby ? Lobby : Map);
+
+    private static int? ReadLives(GameFrame frame, LivesRegion region)
     {
+        var (x, y, width, height, digitHeight, line, crossX, crossY, crossSize) = region;
         var labels = ArrayPool<int>.Shared.Rent(width * height);
         var queue = ArrayPool<int>.Shared.Rent(width * height);
         try
@@ -101,16 +105,24 @@ internal static class EndlessMapReader
         for (int y = 0; y < height; y++)
         for (int x = 0; x < width; x++)
         {
-            int i = Pixel(frame, sx + x, sy + y);
+            int i = frame.PixelOffset(sx + x, sy + y);
             labels[y * width + x] = pixels[i] >= 185 && pixels[i + 1] >= 185 && pixels[i + 2] >= 185 ? 1 : 0;
         }
     }
 
-    private static int? ReadNumber(GameFrame frame, bool center)
+    private readonly record struct ScoreRegion(
+        int X, int Y, int Width, int Height, int DigitHeight, int Line, int RingDiameter, int MinRingX, int MaxRingX, bool Centered);
+
+    private static readonly ScoreRegion Center = new(
+        X: 520, Y: 135, Width: 880, Height: 180, DigitHeight: 100, Line: 98,
+        RingDiameter: 98, MinRingX: 70, MaxRingX: 395, Centered: true);
+    private static readonly ScoreRegion Corner = new(
+        X: 300, Y: 58, Width: 500, Height: 100, DigitHeight: 59, Line: 47,
+        RingDiameter: 70, MinRingX: 12, MaxRingX: 43, Centered: false);
+
+    private static int? ReadNumber(GameFrame frame, ScoreRegion region)
     {
-        var (sx, sy, width, height, size, line, diameter) = center
-            ? (520, 135, 880, 180, 100, 98, 98)
-            : (300, 58, 500, 100, 59, 47, 70);
+        var (sx, sy, width, height, size, line, diameter, minRingX, maxRingX, centered) = region;
         var pixels = frame.Pixels;
         var labels = ArrayPool<int>.Shared.Rent(width * height);
         var queue = ArrayPool<int>.Shared.Rent(width * height);
@@ -124,13 +136,13 @@ internal static class EndlessMapReader
                 if (Math.Abs(box.Mid - line) > size * .105 ||
                     Math.Abs(box.Height - diameter) >= diameter * .07 || Math.Abs(box.Width - diameter) >= diameter * .085 ||
                     box.Area < .14 * box.Width * box.Height || box.Area > .67 * box.Width * box.Height) continue;
-                int i = Pixel(frame, sx + box.X + box.Width / 2, sy + box.Mid);
+                int i = frame.PixelOffset(sx + box.X + box.Width / 2, sy + box.Mid);
                 int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
                 if (b <= 160 || g <= 130 || b - r <= 80 || g - r <= 45) continue;
                 if (ring.HasValue) return null;
                 ring = box;
             }
-            if (ring is not { } marker || (center ? marker.X is < 70 or > 395 : marker.X is < 12 or > 43))
+            if (ring is not { } marker || marker.X < minRingX || marker.X > maxRingX)
                 return null;
             var pos = marker.Right;
             int value = 0, count = 0;
@@ -146,7 +158,7 @@ internal static class EndlessMapReader
                 value = value * 10 + digit;
                 pos = box.Right;
             }
-            if (count == 0 || (center && Math.Abs((marker.X + pos) / 2 - width / 2) > 23)) return null;
+            if (count == 0 || (centered && Math.Abs((marker.X + pos) / 2 - width / 2) > 23)) return null;
 
             // Check both leftover white pixels and the space the next digit
             // would occupy. A black rectangle can hide the entire units digit.
@@ -159,7 +171,7 @@ internal static class EndlessMapReader
             for (int y = line - size / 3; y < line + size / 3; y++)
             for (int x = pos + 3; x < pos + 3 + tail; x++)
             {
-                int i = Pixel(frame, sx + x, sy + y);
+                int i = frame.PixelOffset(sx + x, sy + y);
                 int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
                 if (b - r > 25 && r - g > 5 && b > 60 && b - g > 45 && r < 181 && g < 126) background++;
             }
@@ -186,7 +198,10 @@ internal static class EndlessMapReader
             for (int head = 0; head < tail; head++)
             {
                 int x = queue[head] % width, y = queue[head] / width;
-                left = Math.Min(left, x); right = Math.Max(right, x); bottom = Math.Max(bottom, y);
+                // Raster order guarantees the first pixel is already on the top row.
+                left = Math.Min(left, x);
+                right = Math.Max(right, x);
+                bottom = Math.Max(bottom, y);
                 for (int yy = Math.Max(0, y - 1); yy <= Math.Min(height - 1, y + 1); yy++)
                 for (int xx = Math.Max(0, x - 1); xx <= Math.Min(width - 1, x + 1); xx++)
                 {

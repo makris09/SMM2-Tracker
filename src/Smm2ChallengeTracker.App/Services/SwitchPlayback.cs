@@ -40,12 +40,9 @@ internal sealed class SwitchPlayback
     private static (int, int)[] Circle(int radius) => Enumerable.Range(0, 24).Select(i =>
         ((int)Math.Round(radius * Math.Cos(i * Math.PI / 12)), (int)Math.Round(radius * Math.Sin(i * Math.PI / 12)))).ToArray();
 
-    private static int Offset(GameFrame frame, int x, int y) =>
-        ((y * frame.Height / 1080) * frame.Width + x * frame.Width / 1920) * 4;
-
     private static bool White(GameFrame frame, int x, int y, int threshold = 182)
     {
-        var i = Offset(frame, x, y);
+        var i = frame.PixelOffset(x, y);
         var p = frame.Pixels;
         return p[i] > threshold && p[i + 1] > threshold && p[i + 2] > threshold;
     }
@@ -63,7 +60,7 @@ internal sealed class SwitchPlayback
         bool led = false;
         for (int x = 108; x <= 156; x += 16)
         {
-            int i = Offset(frame, x, 987 + offsetY);
+            int i = frame.PixelOffset(x, 987 + offsetY);
             if (p[i + 1] > 180 && p[i + 1] - p[i] > 100 && p[i + 1] - p[i + 2] > 55) led = true;
         }
         if (!led) return false;
@@ -90,7 +87,7 @@ internal sealed class SwitchPlayback
         int neutral = 0;
         for (int x = 220; x < 1220; x += 50)
         {
-            var i = Offset(frame, x, 1041);
+            var i = frame.PixelOffset(x, 1041);
             if (p[i] is >= 12 and <= 50 && Math.Abs(p[i] - p[i + 1]) < 10 && Math.Abs(p[i] - p[i + 2]) < 10)
                 neutral++;
         }
@@ -104,7 +101,7 @@ internal sealed class SwitchPlayback
         for (int y = 120; y < 960; y += 36)
         for (int x = 240; x < 1520; x += 32)
         {
-            int i = Offset(frame, x, y);
+            int i = frame.PixelOffset(x, y);
             if ((p[i] > 30 || p[i + 1] > 30 || p[i + 2] > 30) && ++bright > 4) return false;
         }
         return true;

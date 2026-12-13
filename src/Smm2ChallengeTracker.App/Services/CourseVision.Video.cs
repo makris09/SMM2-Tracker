@@ -5,20 +5,6 @@ namespace Smm2ChallengeTracker.App.Services;
 
 public sealed partial class CourseVision
 {
-    // References are extracted from the user's fixed 1920x1080 capture, not OCR text.
-    private readonly byte[] _videoClear = Reference("video-course-clear.png").Gray(.245, .43, .52, .15);
-    private readonly byte[] _mainHeading = Reference("video-main-menu.png").Gray(.39, .415, .21, .07);
-    private readonly byte[] _mainCourseButton = Reference("video-main-menu.png").Gray(.275, .27, .10, .05);
-    private readonly byte[] _endlessHeading = Reference("video-endless-lobby.png").Gray(.08, .025, .35, .075);
-    private readonly byte[] _videoRing = Reference("video-endless-map.png").Gray(.166, .062, .039, .071, 32, 32);
-    private readonly byte[] _videoMapCross = Reference("video-endless-map.png").Gray(.074, .079, .022, .040, 24, 24);
-    private readonly byte[] _suspendMessage = Reference("video-endless-suspend.png").Gray(.398, .485, .21, .065);
-    private readonly byte[] _pauseHeader = Reference("video-pause-menu.png").Gray(.70, .035, .24, .08);
-    private readonly byte[] _videoRestart = Reference("video-pause-menu.png").Gray(.657, .590, .315, .092).Select(x => (byte)(255 - x)).ToArray();
-    private readonly byte[] _pauseLeft = Reference("video-pause-menu.png").Gray(.707, .034, .103, .074, 96, 36);
-    private readonly byte[] _deathShape = NormalizeGlyph(RedMask(Reference("video-death.png")), 960, new Glyph(261, 265, 278, 283, 0));
-    private readonly byte[] _deathShapeAlternate = NormalizeGlyph(RedMask(Reference("video-endless-death.png")), 960, new Glyph(505, 421, 522, 438, 0));
-
     private static double ColorRatio(GameFrame frame, double x, double y, double w, double h, Func<byte, byte, byte, bool> predicate)
     {
         var hits = 0;
@@ -74,12 +60,12 @@ public sealed partial class CourseVision
     private double DeathScore(GameFrame frame)
     {
         var red = RedMask(frame);
-        foreach (var glyph in WhiteComponents(red, 960, 540))
+        foreach (var glyph in WhiteComponents(red, 960, 540, out var threshold))
         {
             // Current death X is 36x37 pixels at 1080p. Past deaths are about 22px.
             // Do not scale small crosses up to the template.
             if (glyph.Width is < 17 or > 20 || glyph.Height is < 17 or > 21) continue;
-            var candidate = NormalizeGlyph(red, 960, glyph);
+            var candidate = NormalizeGlyph(red, 960, glyph, threshold);
             var score = Math.Max(Correlation(_deathShape, candidate), Correlation(_deathShapeAlternate, candidate));
             if (score < .82)
             {
@@ -108,24 +94,25 @@ public sealed partial class CourseVision
     }
     private static double StrokeScore(GameFrame frame, Glyph glyph)
     {
-        int cx = glyph.Left + glyph.Right + 1, cy = glyph.Top + glyph.Bottom + 1;
+        // Scale the center of the 960 × 540 mask back to the 1080p HUD.
+        int cx = glyph.Left + glyph.Right + 1;
+        int cy = glyph.Top + glyph.Bottom + 1;
         if (cx < 16 || cy < 16 || cx >= 1904 || cy >= 1064) return 0;
-        int Offset(int x, int y) => ((y * frame.Height / 1080) * frame.Width + x * frame.Width / 1920) * 4;
         var p = frame.Pixels;
         int hits = 0;
         for (int dx = -1; dx <= 1; dx += 2)
         for (int dy = -1; dy <= 1; dy += 2)
         foreach (int distance in (ReadOnlySpan<int>)[5, 9, 12])
         {
-            int i = Offset(cx + dx * distance, cy + dy * distance);
+            int i = frame.PixelOffset(cx + dx * distance, cy + dy * distance);
             if (p[i + 2] > 150 && p[i + 1] < 95 && p[i] < 95) hits++;
         }
         if (hits < 11) return 0;
         bool White(int i) => p[i] > 175 && p[i + 1] > 175 && p[i + 2] > 175;
         foreach (int distance in (ReadOnlySpan<int>)[-15, -10, 10, 15])
         {
-            if (White(Offset(cx + distance, cy))) hits++;
-            if (White(Offset(cx, cy + distance))) hits++;
+            if (White(frame.PixelOffset(cx + distance, cy))) hits++;
+            if (White(frame.PixelOffset(cx, cy + distance))) hits++;
         }
         return hits / 20.0;
     }

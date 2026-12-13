@@ -31,11 +31,13 @@ public partial class MainWindow : Window
         CompactCapture.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public MainWindow(bool useTestPort = false)
+    public MainWindow() : this(false, new WindowsObsPasswords()) { }
+
+    internal MainWindow(bool useTestPort, IObsPasswordStore passwords)
     {
         InitializeComponent();
         SizeChanged += ResizeNavigation;
-        _passwords = useTestPort ? new TestObsPasswords() : new WindowsObsPasswords();
+        _passwords = passwords;
         InitializeCourseTracking(isolated: useTestPort);
         BindObsPasswords();
         int port = 3892;

@@ -12,7 +12,20 @@ namespace Smm2ChallengeTracker.App;
 internal sealed partial class CourseLayoutWindow
 {
     internal sealed record LayoutPreset(int Width, int Height, List<CourseOverlayElement> Elements,
-        string Font = OverlayFonts.NotoSansKR);
+        string Font = OverlayFonts.NotoSansKR)
+    {
+        internal static LayoutPreset FromSnapshot(JsonElement state) => new(
+            state.GetProperty("OverlayWidth").GetInt32(),
+            state.GetProperty("OverlayHeight").GetInt32(),
+            state.GetProperty("OverlayLayout").Deserialize<List<CourseOverlayElement>>() ?? [],
+            OverlayFonts.Resolve(state.GetProperty("OverlayFont").GetString()));
+
+        // Compare the normalized font for both old presets and the current layout.
+        internal string Signature() => JsonSerializer.Serialize(this with { Font = OverlayFonts.Resolve(Font) });
+
+        internal static string? FindName(SortedDictionary<string, LayoutPreset> presets, string signature) =>
+            presets.FirstOrDefault(pair => pair.Value.Signature() == signature).Key;
+    }
 
     private static string PresetPath => Path.Combine(App.DataDirectory, "overlay-presets.json");
     private readonly DispatcherTimer _messageTimer = new() { Interval = TimeSpan.FromSeconds(6) };
@@ -31,6 +44,7 @@ internal sealed partial class CourseLayoutWindow
 
     private static void WritePresets(SortedDictionary<string, LayoutPreset> presets)
     {
+        Directory.CreateDirectory(App.DataDirectory);
         File.WriteAllText(PresetPath + ".tmp", JsonSerializer.Serialize(presets));
         File.Move(PresetPath + ".tmp", PresetPath, true);
     }
@@ -87,7 +101,7 @@ internal sealed partial class CourseLayoutWindow
 
     private void FindCurrentPreset()
     {
-        try { SetPresetName(ReadPresets().FirstOrDefault(p => JsonSerializer.Serialize(p.Value) == _publishedLayout).Key); }
+        try { SetPresetName(LayoutPreset.FindName(ReadPresets(), _publishedLayout)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             ShowNotice("프리셋 목록을 읽지 못했습니다. " + ex.Message);
@@ -117,7 +131,7 @@ internal sealed partial class CourseLayoutWindow
             row.Children.Add(remove);
             var details = new StackPanel();
             var header = new DockPanel();
-            var applied = JsonSerializer.Serialize(preset) == _publishedLayout;
+            var applied = preset.Signature() == _publishedLayout;
             if (applied || name == _preset)
             {
                 var state = new TextBlock

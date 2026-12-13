@@ -31,15 +31,12 @@ public static class CourseVerification
         tracker.Apply(CourseSignal.Start, at.AddSeconds(10), a);
         Check("repeatedStartIsNotDeath", tracker.Current?.Deaths == 0 && tracker.Elapsed(at.AddSeconds(10)) == 10);
         tracker.Apply(CourseSignal.Death, at.AddSeconds(11));
-        tracker.ObserveClock(299);
-        tracker.ObserveClock(300);
-        Check("clockIncreaseWithoutFadeDoesNotCount", tracker.Current?.Deaths == 0 && tracker.Current.TimeLimit == 300);
+        Check("deathMarkerAloneDoesNotCount", tracker.Current?.Deaths == 0 && tracker.Current.TimeLimit == null);
         tracker.Apply(CourseSignal.Fade, at.AddSeconds(13));
         tracker.Apply(CourseSignal.Start, at.AddSeconds(14), a);
         Check("fadeThenStartDoesNotCount", tracker.Current?.Deaths == 0);
         tracker.Apply(CourseSignal.Restart, at.AddSeconds(15));
         tracker.Apply(CourseSignal.Fade, at.AddSeconds(16));
-        tracker.ObserveClock(300);
         tracker.Apply(CourseSignal.Start, at.AddSeconds(18), a);
         Check("legacySignalsDoNotCountOrConsumeLives", tracker.Current?.Deaths == 0 && tracker.Data.EndlessLives == 9);
         tracker.Apply(CourseSignal.HudRestart, at.AddSeconds(16));
@@ -96,17 +93,15 @@ public static class CourseVerification
         Check("restoredHistoryDoesNotBecomeCurrentCourse", restored.Current is null && !restored.IsCourseActive && !restored.Running && restored.Elapsed(at.AddDays(1)) == 0);
         restored.Apply(CourseSignal.Start, at.AddSeconds(120), a);
         Check("clearStartsSecondAttempt", restored.Current?.Attempt == 2 && restored.Current.Deaths == 0);
-        restored.ObserveClock(299);
         restored.Apply(CourseSignal.Fade, at.AddSeconds(122));
-        restored.ObserveClock(300);
-        Check("fadeThenExactLimitIgnored", restored.Current?.TimeLimit == 300 && restored.Current.Deaths == 0 && restored.Data.EndlessLives == 9);
-        var lateClock = new CourseTracker();
-        lateClock.Apply(CourseSignal.Start, at, a);
-        lateClock.Apply(CourseSignal.HudRestart, at.AddSeconds(2));
-        lateClock.Apply(CourseSignal.Exit, at.AddSeconds(3));
-        lateClock.Apply(CourseSignal.Start, at.AddSeconds(4), b);
-        lateClock.Apply(CourseSignal.Start, at.AddSeconds(5), a);
-        Check("otherMapDoesNotLoseUnclearedTimeOrSpentLife", lateClock.Current?.ElapsedSeconds == 3 && lateClock.Current.Deaths == 1 && lateClock.Current.Lives == 8);
+        Check("fadeAloneDoesNotSpendLife", restored.Current?.Deaths == 0 && restored.Data.EndlessLives == 9);
+        var returningPlayer = new CourseTracker();
+        returningPlayer.Apply(CourseSignal.Start, at, a);
+        returningPlayer.Apply(CourseSignal.HudRestart, at.AddSeconds(2));
+        returningPlayer.Apply(CourseSignal.Exit, at.AddSeconds(3));
+        returningPlayer.Apply(CourseSignal.Start, at.AddSeconds(4), b);
+        returningPlayer.Apply(CourseSignal.Start, at.AddSeconds(5), a);
+        Check("otherMapDoesNotLoseUnclearedTimeOrSpentLife", returningPlayer.Current?.ElapsedSeconds == 3 && returningPlayer.Current.Deaths == 1 && returningPlayer.Current.Lives == 8);
         foreach (var ending in new[] { CourseSignal.Exit, CourseSignal.Clear, CourseSignal.Suspend })
         {
             var stopped = new CourseTracker(); stopped.Apply(CourseSignal.Start, at, a);
@@ -143,7 +138,6 @@ public static class CourseVerification
         unknown.Apply(CourseSignal.Start, at.AddSeconds(5));
         Check("unreadableCodePreservesCurrentMapAndTimer", unknown.Current is not null && unknown.Running && unknown.Data.IsEndless &&
             unknown.Elapsed(at.AddSeconds(5)) == 5);
-        unknown.ObserveClock(299);
         unknown.Apply(CourseSignal.Fade, at.AddSeconds(7));
         var originalId = unknown.Current!.Id;
         unknown.Apply(CourseSignal.Start, at.AddSeconds(8));
@@ -183,6 +177,13 @@ public static class CourseVerification
         invalid.Apply(CourseSignal.Start, at, a with { Code = "" });
         Check("trackerRejectsEmptyCourseCode", invalid.Data.Runs.Count == 0);
         var vision = new CourseVision();
+        var scaled = new GameFrame(1280, 720, []);
+        Check("hudOffsetAt720p", scaled.PixelOffset(1919, 1079) == 1280 * 720 * 4 - 4 &&
+            scaled.PixelOffset(769, 493) == (328 * 1280 + 512) * 4);
+        Check("deathPreviewReusesFrozenIcon", OverlayAssets.DeathIcon.IsFrozen &&
+            ReferenceEquals(OverlayAssets.DeathIcon, OverlayAssets.DeathIcon));
+        Check("overlayMetricCatalog", OverlayMetrics.Kinds.Select(metric => metric.Key).Distinct().Count() == 12 &&
+            OverlayMetrics.Kinds.Count(metric => metric.Animated) == 5);
         foreach (var check in await VideoRecognitionVerification.RunAsync(errors, ocr))
             checks[check.Key] = check.Value;
         var counter = new CourseTracker();
@@ -311,7 +312,6 @@ public static class CourseVerification
             {
                 var info = await vision.ReadCourseAsync(start, true, ocr, CancellationToken.None);
                 Check("courseSampleCodeOcr", info.Code == "QDN-363-HMF");
-                Check("hudClockReads186FromVideo", await CourseVision.ReadClockAsync(CourseVision.Reference("video-death.png"), ocr, CancellationToken.None) == 186);
                 Check("courseSampleTitleOcr", info.Title.Contains("double", StringComparison.OrdinalIgnoreCase));
                 Check("courseSampleCreatorOcr", info.Creator.Contains("3527"));
                 Check("courseSampleLivesOcr", info.Lives == 9);
@@ -321,6 +321,16 @@ public static class CourseVerification
         }
         var path = Path.Combine(Path.GetTempPath(), "smm2-course-check-" + Guid.NewGuid().ToString("N"), "course-tracker.json");
         var service = new CourseTrackingService(path);
+        foreach (var coordinate in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            var bad = new CourseOverlayElement { Kind = "course-time", X = coordinate };
+            try
+            {
+                CourseTrackingService.ValidateLayout([bad], 1920, 1080);
+                Check("nonFiniteLayoutRejected", false);
+            }
+            catch (ArgumentException) { Check($"nonFiniteLayoutRejected:{coordinate:R}", true); }
+        }
         var layoutItem = new CourseOverlayElement { Kind = "course-deaths", X = 100, Y = 200, Width = 500, Height = 180, FontPoints = 72 };
         service.SetOverlayLayout(new[] { layoutItem });
         Check("newLayoutUsesNoto", JsonSerializer.SerializeToElement(service.OverlaySnapshot())
@@ -350,8 +360,17 @@ public static class CourseVerification
         {
             await intervalService.StartAsync(intervalObs, new CourseConnectionSettings { ImagePath = intervalPath, CaptureIntervalMs = 100 });
             var observed = new HashSet<string>();
-            for (var i = 0; i < 25; i++) { await Task.Delay(40); var frameAt = JsonSerializer.SerializeToElement(intervalService.Snapshot()).GetProperty("LastFrameAt"); if (frameAt.ValueKind == JsonValueKind.String) observed.Add(frameAt.GetString()!); }
+            for (var i = 0; i < 25; i++)
+            {
+                await Task.Delay(40);
+                var frameAt = JsonSerializer.SerializeToElement(intervalService.Snapshot()).GetProperty("LastFrameAt");
+                if (frameAt.ValueKind == JsonValueKind.String) observed.Add(frameAt.GetString()!);
+            }
+            // Start creates the first file. A fade alone must not rotate it before the regular save.
+            var initial = File.ReadAllText(path + ".interval");
+            Check("fadeSkipsImmediateSave", !File.Exists(path + ".interval.bak"));
             await intervalService.StopAsync();
+            Check("stopPreservesPreviousSave", File.ReadAllText(path + ".interval.bak") == initial);
             Check("captureUsesConfigured100msInterval", observed.Count >= 4 && JsonSerializer.SerializeToElement(intervalService.Snapshot()).GetProperty("IntervalMs").GetInt32() == 100);
             try { await intervalService.StartAsync(intervalObs, new CourseConnectionSettings { ImagePath = intervalPath, CaptureIntervalMs = 0 }); Check("invalidCaptureIntervalRejected", false); }
             catch (ArgumentException) { Check("invalidCaptureIntervalRejected", true); }
@@ -368,6 +387,18 @@ public static class CourseVerification
         var imagePath = Path.Combine(Path.GetDirectoryName(path)!, "start.png");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         MapVerification.CheckUpgrade(Check, path + ".upgrade", at);
+        CheckStorage(Check, path + ".recovery", at);
+        var disposed = new HudDeathDetector(500);
+        disposed.Dispose();
+        disposed.Dispose();
+        try { disposed.SetInterval(100); Check("closedDetectorRejectsInterval", false); }
+        catch (ObjectDisposedException) { Check("closedDetectorRejectsInterval", true); }
+        try { disposed.ObserveTransitions(start, at); Check("closedDetectorRejectsFrame", false); }
+        catch (ObjectDisposedException) { Check("closedDetectorRejectsFrame", true); }
+        using var closedObs = new ObsWebSocketClient();
+        closedObs.Dispose();
+        try { await closedObs.RequestAsync("GetInputList"); Check("closedObsRejectsRequest", false); }
+        catch (ObjectDisposedException) { Check("closedObsRejectsRequest", true); }
         GameFrame HideCode(byte[] input)
         {
             var pixels = (byte[])input.Clone();
@@ -610,6 +641,7 @@ public static class CourseVerification
         Check("courseSeparateStorePersists", File.Exists(path) && JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(path)) is not null);
         try { Check("courseObsProtocolAuthFragmentedScreenshotAndError", await ObsProtocolVerification.RunAsync()); }
         catch (Exception ex) { Check("courseObsProtocolAuthFragmentedScreenshotAndError", false); errors.Add(ex.ToString()); }
+        Check("queuedObsRequestRejectsShutdown", await ObsProtocolVerification.CheckQueuedShutdownAsync());
         using (var httpServer = new OverlayServer(service.OverlaySnapshot, 0))
         {
             httpServer.Start(); using var http = new System.Net.Http.HttpClient();
@@ -645,6 +677,51 @@ public static class CourseVerification
         }
         return checks;
     }
+    private static void CheckStorage(Action<string, bool> check, string path, DateTimeOffset at)
+    {
+        var tracker = new CourseTracker();
+        tracker.Apply(CourseSignal.Start, at, new CourseInfo("123-456-789", "Original", "", "일반", null));
+        tracker.Current!.TimeLimit = 300; // Value from a previous tracker version.
+        tracker.Data.OverlayLayout.Add(new CourseOverlayElement { X = 25 });
+        tracker.Data.OverlayDirections["course-time"] = "left";
+        tracker.Data.OverlayFontPoints["course-time"] = 72;
+        var checkpoint = tracker.Checkpoint(at.AddSeconds(7));
+        tracker.Current.Title = "Changed";
+        tracker.Data.OverlayLayout[0].X = 80;
+        tracker.Data.OverlayDirections.Clear();
+        tracker.Data.OverlayFontPoints.Clear();
+        tracker.Data.LifePoints.Add(new(at, 10, null));
+        tracker.Data.EndlessHistory.Add(new(at, 10, null, "test", null));
+        check("checkpointOwnsMutableData", checkpoint.Runs.Single().Title == "Original" &&
+            checkpoint.Runs[0].ElapsedSeconds == 7 && tracker.Current.ElapsedSeconds == 0 &&
+            checkpoint.OverlayLayout[0].X == 25 && checkpoint.OverlayDirections["course-time"] == "left" &&
+            checkpoint.OverlayFontPoints["course-time"] == 72 && checkpoint.LifePoints.Count == 0 &&
+            checkpoint.EndlessHistory.Count == 0);
+
+        var backup = path + ".bak";
+        var good = JsonSerializer.Serialize(checkpoint);
+        File.WriteAllText(backup, good);
+        File.WriteAllText(path, "{");
+        var recovered = new CourseTrackingService(path);
+        var id = recovered.ReadPlayHistory().Single().Id;
+        // Deny replacement on Windows, then retry using the same service.
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try { recovered.SaveNote(id, "blocked"); check("lockedSaveFails", false); }
+            catch (IOException) { check("lockedSaveFails", true); }
+        }
+        check("failedRecoveryKeepsBackupAndRollsBackNote",
+            File.ReadAllText(backup) == good && recovered.ReadPlayHistory().Single().Note == "");
+        recovered.SaveNote(id, "first");
+        var first = File.ReadAllText(path);
+        var run = JsonSerializer.Deserialize<CourseTrackingData>(first)!.Runs.Single();
+        check("firstRecoveryProtectsBackup", File.ReadAllText(backup) == good &&
+            run.Note == "first" && run.TimeLimit == 300 && run.ElapsedSeconds == 7);
+        recovered.SaveNote(id, "second");
+        check("nextSaveRotatesValidBackup", File.ReadAllText(backup) == first &&
+            new CourseTrackingService(path).ReadPlayHistory().Single().Note == "second");
+    }
+
     private static async Task CheckSlowNamesAsync(Action<string, bool> check, string directory,
         GameFrame start, GameFrame clear, string engine)
     {
@@ -706,6 +783,9 @@ public static class CourseVerification
             release.TrySetResult();
             check("nameFailureReachesOperator", await WaitFor(() => service.TextNotice.Length > 0));
             var runs = service.ReadPlayHistory();
+            var savedRuns = JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(state))!.Runs;
+            check("lateNamesSavedBeforeStop", savedRuns.Count == 2 &&
+                savedRuns[0].Title == "First" && savedRuns[0].Creator == "Alice" && savedRuns[1].Title == "");
             check("lateNamesBelongToOriginalRun", runs.Count == 2 &&
                 runs[0].Title == "First" && runs[1].Title == "" && runs[1].Attempt == 2);
             var overlay = JsonSerializer.SerializeToElement(service.OverlaySnapshot());

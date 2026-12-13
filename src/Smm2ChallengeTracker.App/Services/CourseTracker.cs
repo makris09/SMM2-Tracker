@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Smm2ChallengeTracker.App.Models;
 
 namespace Smm2ChallengeTracker.App.Services;
@@ -36,12 +35,6 @@ public sealed class CourseTracker
         Data.EndlessClearsUpdatedAt.HasValue && Data.EndlessClears is >= 0 and <= 999999;
     internal string MapWarning { get; private set; } = "";
     internal int? SuggestedClears { get; private set; }
-
-    public void ObserveClock(int seconds)
-    {
-        if (Running && Current is { TimeLimit: null } run && seconds is >= 5 and <= 500)
-            run.TimeLimit = ((seconds + 5) / 10) * 10;
-    }
 
     private void CountDeath(CourseRun run, DateTimeOffset at)
     {
@@ -356,7 +349,7 @@ public sealed class CourseTracker
 
     public CourseTrackingData Checkpoint(DateTimeOffset at)
     {
-        var copy = JsonSerializer.Deserialize<CourseTrackingData>(JsonSerializer.Serialize(Data))!;
+        var copy = Data.Copy();
         var current = copy.Runs.FirstOrDefault(x => x.Id == copy.CurrentId);
         if (current is not null) current.ElapsedSeconds = Elapsed(at);
         return copy;

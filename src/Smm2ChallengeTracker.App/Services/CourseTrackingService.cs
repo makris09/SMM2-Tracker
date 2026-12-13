@@ -7,6 +7,7 @@ namespace Smm2ChallengeTracker.App.Services;
 
 public sealed class CourseTrackingService
 {
+    private static readonly JsonSerializerOptions SaveOptions = new() { WriteIndented = true };
     private readonly object _sync = new();
     private CourseTracker _tracker;
     private CourseSignalFilter _signalFilter = new();
@@ -24,13 +25,13 @@ public sealed class CourseTrackingService
     private string _error = "", _source = "", _detected = "대기";
     private int _pending;
     private int _pendingScore;
-    private int _pendingClock;
+    private bool _recoveredFromBackup;
     private bool _tracking;
     private int _intervalMs = 500;
     private string _clearOcrError = "";
     private string _textNotice = "";
 
-    private sealed record TextRequest(CourseRun Run, GameFrame Frame, bool Clock);
+    private sealed record TextRequest(CourseRun Run, GameFrame Frame);
 
     internal string TextNotice
     {
@@ -59,12 +60,20 @@ public sealed class CourseTrackingService
         CourseTrackingData? data = null;
         if (File.Exists(path))
         {
-            try { data = JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(path)); }
+            try { data = ReadData(path); }
             catch (JsonException) when (File.Exists(path + ".bak"))
-            { data = JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(path + ".bak")); }
+            {
+                data = ReadData(path + ".bak");
+                _recoveredFromBackup = true;
+            }
         }
         _tracker = new CourseTracker(data);
     }
+
+    private static CourseTrackingData ReadData(string path) =>
+        JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(path))
+            ?? throw new JsonException("플레이 기록이 비어 있습니다.");
+
     public int LifePointCount { get { lock (_sync) return _tracker.Data.LifePoints.Count; } }
     public List<LifePoint> ReadLifePoints()
     {
@@ -162,16 +171,33 @@ public sealed class CourseTrackingService
     }
     public async Task StopAsync()
     {
-        if (_stop is not null)
+        if (_stop is { } stop)
         {
-            await _stop.CancelAsync();
-            if (_run is not null) { try { await _run; } catch (OperationCanceledException) { } }
-            _stop.Dispose(); _stop = null; _run = null;
+            var run = _run;
+            try
+            {
+                await stop.CancelAsync();
+                if (run != null) await run;
+            }
+            finally
+            {
+                lock (_sync)
+                {
+                    if (_stop == stop)
+                    {
+                        _stop = null;
+                        _run = null;
+                        stop.Dispose();
+                    }
+                }
+            }
+            // RunAsync saves after both consumers have stopped.
+            return;
         }
         lock (_sync)
         {
             _tracking = false;
-            _pending = _pendingScore = _pendingClock = 0;
+            _pending = _pendingScore = 0;
             _tracker.Stop(DateTimeOffset.UtcNow);
             SaveLocked();
         }
@@ -184,11 +210,9 @@ public sealed class CourseTrackingService
         Observation? startObservation = null;
         var lastSave = DateTimeOffset.UtcNow;
         var lastScoreFrame = DateTimeOffset.MinValue;
-        var lastClockFrame = DateTimeOffset.MinValue;
         try
         {
             using var capture = new CaptureSession(_vision, options.CaptureIntervalMs);
-            bool readTimer = CourseVision.HasTextReader(options);
             var cadence = new CaptureCadence(options.CaptureIntervalMs, options.DetectShortFades);
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.CaptureIntervalMs));
             do
@@ -268,32 +292,30 @@ public sealed class CourseTrackingService
                 signal = _signalFilter.Filter(signal, detected.Dark, at);
                 if (signal is CourseSignal.Death or CourseSignal.Restart) signal = CourseSignal.Unknown;
                 var scoreScreen = signal is CourseSignal.EndlessMap or CourseSignal.EndlessLobby;
-                string? clockRunId = null;
-                bool scoreReady;
-                lock (_sync)
+                bool scoreReady = true;
+                if (scoreScreen)
                 {
-                    scoreReady = !scoreScreen || _pendingScore == 0;
-                    if (readTimer && signal == CourseSignal.Playing &&
-                        _tracker.Current is { TimeLimit: null } run && _pendingClock == 0 &&
-                        (at - lastClockFrame).TotalMilliseconds >= 650)
-                    {
-                        clockRunId = run.Id;
-                        _pendingClock++;
-                        lastClockFrame = at;
-                    }
+                    lock (_sync) scoreReady = _pendingScore == 0;
                 }
-                bool sampleClock = clockRunId != null;
-                if (scoreReady && signal != CourseSignal.Unknown && (sampleClock || retryStart || signal != last || signal == CourseSignal.Fade ||
-                    (scoreScreen && (at - lastScoreFrame).TotalSeconds >= 1)))
+
+                bool scoreDue = scoreScreen && (at - lastScoreFrame).TotalSeconds >= 1;
+                bool changed = retryStart || signal != last || scoreDue;
+
+                // A fade separates two start cards, but changes no stored state.
+                if (signal == CourseSignal.Fade)
+                {
+                    last = signal;
+                    startObservation = null;
+                }
+                else if (scoreReady && signal != CourseSignal.Unknown && changed)
                 {
                     if (signal == CourseSignal.Start) lock (_sync) _pending++;
-                    bool needsFrame = sampleClock || signal == CourseSignal.Start || scoreScreen;
+                    bool needsFrame = signal == CourseSignal.Start || scoreScreen;
                     var when = retryStart ? startObservation!.At : at;
                     var observation = new Observation(signal, when, needsFrame ? frame : null)
                     {
                         EndlessSeen = resultDetection.Endless || (retryStart && startObservation!.EndlessSeen),
-                        EarlyCode = detected.EarlyCode,
-                        RunId = clockRunId
+                        EarlyCode = detected.EarlyCode
                     };
                     if (scoreScreen)
                     {
@@ -326,7 +348,7 @@ public sealed class CourseTrackingService
             lock (_sync)
             {
                 _tracking = false;
-                _pending = _pendingScore = _pendingClock = 0;
+                _pending = _pendingScore = 0;
                 _tracker.Stop(_lastFrameAt ?? DateTimeOffset.UtcNow, _error.Length > 0 ? "영상 연결 확인 필요" : "캡처 중지");
                 SaveLocked();
             }
@@ -335,7 +357,7 @@ public sealed class CourseTrackingService
     private async Task ConsumeAsync(ChannelReader<Observation> reader,
         CourseConnectionSettings options, CancellationToken token)
     {
-        // A title and a timer sample may be waiting on an external OCR process.
+        // Title and creator recognition can lag behind gameplay.
         // The gameplay queue must keep accepting deaths and map confirmations.
         var text = Channel.CreateBounded<TextRequest>(new BoundedChannelOptions(2)
         {
@@ -388,7 +410,7 @@ public sealed class CourseTrackingService
                 _pending = Math.Max(0, _pending - 1);
                 _textNotice = "";
                 if (readNames && _tracker.Current is { } run &&
-                    !text.TryWrite(new(run, observation.LatestFrame!, Clock: false)))
+                    !text.TryWrite(new(run, observation.LatestFrame!)))
                     _textNotice = "글자 인식이 늦어져 맵 코드만 기록했습니다.";
             }
             if (scoreScreen)
@@ -396,12 +418,6 @@ public sealed class CourseTrackingService
                 if (_tracker.Data.IsEndless)
                     _tracker.ObserveLives(lives, observation.At, "지도와 대기 화면 확인");
                 _pendingScore = 0;
-            }
-            if (observation.Signal == CourseSignal.Playing && observation.Frame is { } frame)
-            {
-                if (_tracker.Current is not { } current || observation.RunId != current.Id ||
-                    !text.TryWrite(new(current, frame, Clock: true)))
-                    _pendingClock--;
             }
             if (observation.Signal != CourseSignal.Playing) SaveLocked();
         }
@@ -470,24 +486,10 @@ public sealed class CourseTrackingService
     {
         await foreach (var request in requests.ReadAllAsync(token))
         {
+            (string Title, string Creator) names;
             try
             {
-                if (request.Clock)
-                {
-                    var seconds = await CourseVision.ReadClockAsync(request.Frame, options, token);
-                    lock (_sync)
-                    {
-                        if (_tracker.Current == request.Run && seconds.HasValue)
-                            _tracker.ObserveClock(seconds.Value);
-                    }
-                }
-                else
-                {
-                    var names = await _readNames(request.Frame, options, token);
-                    // A slow result still belongs to its original run, even
-                    // if the user has since cleared it and started a new one.
-                    lock (_sync) request.Run.UpdateNames(names.Title, names.Creator);
-                }
+                names = await _readNames(request.Frame, options, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception)
@@ -495,13 +497,24 @@ public sealed class CourseTrackingService
                 lock (_sync)
                 {
                     if (_tracker.Current == request.Run)
-                        _textNotice = request.Clock ? "제한 시간을 읽지 못했습니다." :
-                            "맵 코드는 기록했습니다. 제목과 제작자 인식 설정을 확인하세요.";
+                        _textNotice = "맵 코드는 기록했습니다. 제목과 제작자 인식 설정을 확인하세요.";
                 }
+                continue;
             }
-            finally
+
+            // A late result belongs to the original run, even after a clear or retry.
+            lock (_sync)
             {
-                if (request.Clock) lock (_sync) _pendingClock--;
+                var run = request.Run;
+                var before = (run.Title, run.Creator);
+                run.UpdateNames(names.Title, names.Creator);
+                if (before == (run.Title, run.Creator)) continue;
+                try { SaveLocked(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Keep the labels in memory for the next regular save.
+                    _textNotice = "맵 정보를 저장하지 못했습니다. 다음 저장 때 다시 시도합니다.";
+                }
             }
         }
     }
@@ -536,7 +549,7 @@ public sealed class CourseTrackingService
 
     public void SetOverlayDirection(string key, string direction)
     {
-        if (key is not ("course-time" or "course-code" or "course-deaths" or "course-title" or "course-creator") ||
+        if (OverlayMetrics.Find(key)?.Animated != true ||
             direction is not ("left" or "right" or "up" or "down" or "fade" or "none"))
             throw new ArgumentException("지원하지 않는 오버레이 또는 이동 방향입니다.");
         lock (_sync)
@@ -560,18 +573,25 @@ public sealed class CourseTrackingService
     }
     internal static void ValidateLayout(List<CourseOverlayElement> items, int width, int height)
     {
-        var kinds = new[] { "time", "code", "clears", "deaths", "title", "creator",
-            "status", "mode", "attempt", "lives", "note", "source" }.Select(x => "course-" + x).ToHashSet();
         if (width is < 320 or > 7680 || height is < 180 or > 4320)
             throw new ArgumentException("해상도는 320×180부터 7680×4320까지 설정할 수 있습니다.");
+        const string message = "요소는 화면 안에 최대 30개까지 배치하고 글자 크기는 1~600pt로 설정하세요.";
+        if (items.Count > 30) throw new ArgumentException(message);
         var ids = new HashSet<string>();
-        if (items.Count > 30 || items.Any(x =>
-            x == null || string.IsNullOrWhiteSpace(x.Id) || x.Id.Length > 64 || !ids.Add(x.Id) ||
-            !kinds.Contains(x.Kind) || (x.Center && x.AlignRight) ||
-            new[] { x.X, x.Y, x.Width, x.Height, x.FontPoints }.Any(v => !double.IsFinite(v)) ||
-            x.X < 0 || x.Y < 0 || x.Width < 16 || x.Height < 16 || x.X + x.Width > width ||
-            x.Y + x.Height > height || x.FontPoints is < 1 or > 600))
-            throw new ArgumentException("요소는 화면 안에 최대 30개까지 배치하고 글자 크기는 1~600pt로 설정하세요.");
+        foreach (var item in items)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.Id) || item.Id.Length > 64 || !ids.Add(item.Id))
+                throw new ArgumentException(message);
+            if (OverlayMetrics.Find(item.Kind) == null || (item.Center && item.AlignRight))
+                throw new ArgumentException(message);
+            if (!double.IsFinite(item.FontPoints) || item.FontPoints is < 1 or > 600)
+                throw new ArgumentException(message);
+
+            // Positive bounds also reject NaN and infinite coordinates.
+            bool fits = item.X >= 0 && item.Y >= 0 && item.Width >= 16 && item.Height >= 16 &&
+                item.X + item.Width <= width && item.Y + item.Height <= height;
+            if (!fits) throw new ArgumentException(message);
+        }
     }
 
     public void SetOverlayLayout(IEnumerable<CourseOverlayElement> elements, int width = 1920, int height = 1080,
@@ -652,8 +672,14 @@ public sealed class CourseTrackingService
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var temp = _path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(_tracker.Checkpoint(DateTimeOffset.UtcNow), new JsonSerializerOptions { WriteIndented = true }));
-        if (File.Exists(_path)) File.Copy(_path, _path + ".bak", true);
-        File.Move(temp, _path, true);
+        using (var stream = File.Create(temp))
+            JsonSerializer.Serialize(stream, _tracker.Checkpoint(DateTimeOffset.UtcNow), SaveOptions);
+
+        // After recovery the existing primary is corrupt. Never promote it to backup.
+        if (File.Exists(_path))
+            File.Replace(temp, _path, _recoveredFromBackup ? null : _path + ".bak");
+        else
+            File.Move(temp, _path);
+        _recoveredFromBackup = false;
     }
 }

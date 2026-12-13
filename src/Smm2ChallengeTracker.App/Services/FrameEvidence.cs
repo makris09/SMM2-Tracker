@@ -18,19 +18,23 @@ internal readonly record struct FrameEvidence(CourseDetection Detection, MapDigi
         var signature = detection.Signal == CourseSignal.Start
             ? frame.Gray(.060, .234, .27, .062, 172, 22) : null;
         var code = signature == null ? "" : HudDeathDetector.ReadCode(frame);
-        return new(detection, digits, signature,
-            detection.Signal == CourseSignal.Playing ? ReadResultChoice(frame) : ResultChoice.None,
-            IsWhiteScreen(frame),
-            HasSkipBadge(frame),
-            signature == null ? null : CourseVision.ReadLives(frame),
-            signature != null
-                ? !Matches(frame, 640, 265, 920, 310, (b, g, r) => g >= 140)
-                : detection.Signal == CourseSignal.Playing &&
-                  Matches(frame, 180, 120, 1540, 1000, (b, g, r) => b < 60 && g < 60 && r < 60, 94),
-            detection.Signal == CourseSignal.Playing
-                ? frame.Gray(.90, .0463, .0625, .04074, 36, 12) : null,
-            signature == null ? null : frame.Gray(.28, .096, .44, .117, 196, 24),
-            code.Length != 0 ? code : null);
+        var playing = detection.Signal == CourseSignal.Playing;
+        var fading = signature != null
+            ? !Matches(frame, 640, 265, 920, 310, (b, g, r) => g >= 140)
+            : playing && Matches(frame, 180, 120, 1540, 1000, (b, g, r) => b < 60 && g < 60 && r < 60, 94);
+
+        return new FrameEvidence(
+            Detection: detection,
+            Digits: digits,
+            CardCode: signature,
+            Choice: playing ? ReadResultChoice(frame) : ResultChoice.None,
+            WhiteScreen: IsWhiteScreen(frame),
+            Skipping: HasSkipBadge(frame),
+            CardLives: signature == null ? null : CourseVision.ReadLives(frame),
+            Fading: fading,
+            Clock: playing ? frame.Gray(.90, .0463, .0625, .04074, 36, 12) : null,
+            CardTitle: signature == null ? null : frame.Gray(.28, .096, .44, .117, 196, 24),
+            VerifiedCode: code.Length != 0 ? code : null);
     }
 
     // The first "3" in the skip countdown has a gold border, a green
@@ -38,12 +42,11 @@ internal readonly record struct FrameEvidence(CourseDetection Detection, MapDigi
     private static bool HasSkipBadge(GameFrame frame)
     {
         var p = frame.Pixels;
-        int Offset(int x, int y) => (y * frame.Height / 1080 * frame.Width + x * frame.Width / 1920) * 4;
         bool Green(int i) => p[i] < 55 && p[i + 1] > 125 && p[i + 2] < 115;
         bool Gold(int i) => p[i] < 80 && p[i + 1] > 155 && p[i + 2] > 195;
-        int center = Offset(768, 492);
-        return Green(Offset(741, 492)) && Green(Offset(768, 528)) &&
-            Gold(Offset(768, 444)) && Gold(Offset(768, 539)) &&
+        int center = frame.PixelOffset(768, 492);
+        return Green(frame.PixelOffset(741, 492)) && Green(frame.PixelOffset(768, 528)) &&
+            Gold(frame.PixelOffset(768, 444)) && Gold(frame.PixelOffset(768, 539)) &&
             p[center] > 182 && p[center + 1] > 182 && p[center + 2] > 182;
     }
 
@@ -83,9 +86,9 @@ internal readonly record struct FrameEvidence(CourseDetection Detection, MapDigi
         for (int row = 0; row < 5; row++)
         for (int col = 0; col < 20; col++)
         {
-            int px = (x + (2 * col + 1) * (right - x) / 40) * frame.Width / 1920;
-            int py = (y + (2 * row + 1) * (bottom - y) / 10) * frame.Height / 1080;
-            int i = (py * frame.Width + px) * 4;
+            int px = x + (2 * col + 1) * (right - x) / 40;
+            int py = y + (2 * row + 1) * (bottom - y) / 10;
+            int i = frame.PixelOffset(px, py);
             if (!predicate(pixels[i], pixels[i + 1], pixels[i + 2]) && --misses < 0) return false;
         }
         return true;

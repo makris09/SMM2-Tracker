@@ -71,6 +71,7 @@ internal sealed class RetryCard
                 if (_retryCounted) return null;
                 _retryCounted = true;
                 _previousLives = _lives ?? (_previousLives > 0 ? _previousLives - 1 : null);
+                // Charge the previous attempt. At exactly "start" the new one owns the event.
                 return start.AddTicks(-1);
             }
 

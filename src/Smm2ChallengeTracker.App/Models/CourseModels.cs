@@ -27,6 +27,7 @@ public sealed class CourseRun
     public bool PlayedInEndless { get; set; }
     public int Attempt { get; set; } = 1;
     public int Deaths { get; set; }
+    // Preserve historical values. Restart detection uses the timer image directly.
     public int? TimeLimit { get; set; }
     public int? Lives { get; set; }
     public double ElapsedSeconds { get; set; }
@@ -85,6 +86,19 @@ public sealed class CourseTrackingData
     public bool LivesAwaitingObservation { get; set; }
     public List<LifePoint> LifePoints { get; set; } = [];
     public List<EndlessProgress> EndlessHistory { get; set; } = [];
+
+    internal CourseTrackingData Copy()
+    {
+        var copy = (CourseTrackingData)MemberwiseClone();
+        copy.OverlayDirections = new(OverlayDirections);
+        copy.OverlayFontPoints = new(OverlayFontPoints);
+        copy.OverlayLayout = OverlayLayout.ConvertAll(item => item.Copy());
+        copy.Runs = Runs.ConvertAll(run => run.Copy());
+        // These two histories contain immutable records.
+        copy.LifePoints = new(LifePoints);
+        copy.EndlessHistory = new(EndlessHistory);
+        return copy;
+    }
 }
 public sealed record LifePoint(DateTimeOffset At, int Lives, int? Clears);
 public sealed record EndlessProgress(DateTimeOffset At, int? Lives, int? Clears, string Source, string? CourseCode);

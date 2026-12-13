@@ -11,6 +11,8 @@ namespace Smm2ChallengeTracker.App;
 
 public partial class MainWindow
 {
+    internal static MainWindow CreateVerificationWindow() => new(true, new TestObsPasswords());
+
     private sealed class TestObsPasswords : Services.IObsPasswordStore
     {
         private readonly Dictionary<string, string> _values = new();
@@ -23,9 +25,15 @@ public partial class MainWindow
     internal async Task VerifyCourseWindowsAsync(string reportPath)
     {
         var checks = new Dictionary<string, bool>();
-        _courseTracking.SetOverlayLayout([]); // This mode always uses an explicit isolated data directory.
         void Check(string name, bool result)
         { checks[name] = result; if (!result) throw new InvalidOperationException(name); }
+        if (!Directory.Exists(App.DataDirectory))
+        {
+            var firstEditor = new CourseLayoutWindow(_courseTracking);
+            firstEditor.SaveNamedPreset("initial");
+            Check("presetBeforeFirstSettingsSave", CourseLayoutWindow.ReadPresets().ContainsKey("initial"));
+        }
+        _courseTracking.SetOverlayLayout([]);
         static void Click(Button button)
         {
             if (!button.IsEnabled || !button.IsVisible)
@@ -432,6 +440,9 @@ public partial class MainWindow
         var legacy = JsonSerializer.Deserialize<CourseLayoutWindow.LayoutPreset>(
             """{"Width":1280,"Height":720,"Elements":[]}""");
         Check("legacyPresetDefaultsToNoto", legacy?.Font == Models.OverlayFonts.NotoSansKR);
+        Check("presetUsesEffectiveFont", legacy != null &&
+            legacy.Signature() == (legacy with { Font = "unknown" }).Signature() &&
+            legacy.Signature() != (legacy with { Font = Models.OverlayFonts.Pretendard }).Signature());
         var noto = new Typeface(editor.PreviewFont, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
         Check("editorDefaultsToNotoBold", (string)editor.FontChoice.SelectedItem == Models.OverlayFonts.NotoSansKR &&
             noto.TryGetGlyphTypeface(out var notoFace) && notoFace.Weight == FontWeights.Bold &&

@@ -9,6 +9,37 @@ namespace Smm2ChallengeTracker.App.Services;
 
 public static class ObsProtocolVerification
 {
+    internal static async Task<bool> CheckQueuedShutdownAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        // Accept TCP but withhold the WebSocket handshake so the request must wait.
+        using var client = new ObsWebSocketClient();
+        var connection = client.ConnectAsync($"ws://127.0.0.1:{port}", "", timeout.Token);
+        using var peer = await listener.AcceptTcpClientAsync(timeout.Token);
+        var requests = Enumerable.Range(0, 8)
+            .Select(_ => client.RequestAsync("GetInputList", token: timeout.Token))
+            .ToArray();
+        var queued = requests.All(request => !request.IsCompleted);
+        client.Dispose();
+        peer.Dispose();
+
+        try { await connection; }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or
+            IOException or ObjectDisposedException) { }
+
+        try { await Task.WhenAll(requests).WaitAsync(timeout.Token); }
+        catch (ObjectDisposedException)
+        {
+            return queued && requests.All(request => request.Exception?.InnerException is ObjectDisposedException)
+                && !client.Connected;
+        }
+        return false;
+    }
+
     public static async Task<bool> RunAsync(Func<string, Task<bool>>? captureStart = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));

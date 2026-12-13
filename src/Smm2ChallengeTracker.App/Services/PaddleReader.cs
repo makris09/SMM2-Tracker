@@ -10,16 +10,18 @@ internal static class PaddleReader
     private static readonly string DirectoryPath = Path.Combine(AppContext.BaseDirectory, "ocr");
     public static bool Installed => File.Exists(Path.Combine(DirectoryPath, "python-path.txt"));
     private static readonly SemaphoreSlim Gate = new(1);
+    private static readonly CancellationTokenSource Shutdown = new();
     private static Process? _worker;
 
     public static async Task<string> ReadAsync(string image, IEnumerable<string> languages, CancellationToken token)
     {
-        await Gate.WaitAsync(token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, Shutdown.Token);
+        await Gate.WaitAsync(timeout.Token).ConfigureAwait(false);
         try
         {
             if (_worker is null || _worker.HasExited)
             {
-                Stop();
+                StopWorker();
                 var python = File.ReadAllText(Path.Combine(DirectoryPath, "python-path.txt")).Trim();
                 var info = new ProcessStartInfo(python)
                 {
@@ -33,24 +35,37 @@ internal static class PaddleReader
                 _worker.ErrorDataReceived += (_, e) => Debug.WriteLine(e.Data);
                 _worker.BeginErrorReadLine();
             }
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            await _worker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new object[] { image, languages }).AsMemory(), timeout.Token);
-            var line = await _worker.StandardOutput.ReadLineAsync(timeout.Token) ?? throw new IOException("PaddleOCR가 종료됐습니다.");
+            await _worker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new object[] { image, languages }).AsMemory(), timeout.Token).ConfigureAwait(false);
+            var line = await _worker.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false) ?? throw new IOException("PaddleOCR가 종료됐습니다.");
             using var result = JsonDocument.Parse(line);
             if (result.RootElement.TryGetProperty("error", out var error))
                 throw new IOException("PaddleOCR: " + error.GetString());
             return result.RootElement.GetProperty("text").GetString() ?? "";
         }
-        catch { Stop(); throw; }
+        catch { StopWorker(); throw; }
         finally { Gate.Release(); }
     }
 
+    // Called once at application exit. Cancel I/O before waiting for the owner.
     public static void Stop()
     {
-        if (_worker is null) return;
-        if (!_worker.HasExited) _worker.Kill(entireProcessTree: true);
-        _worker.Dispose();
+        Shutdown.Cancel();
+        Gate.Wait();
+        try { StopWorker(); }
+        finally { Gate.Release(); }
+    }
+
+    // All callers already hold Gate, including the read failure path.
+    private static void StopWorker()
+    {
+        using var worker = _worker;
         _worker = null;
+        if (worker == null) return;
+        try
+        {
+            if (!worker.HasExited) worker.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException) { } // Exited between the check and Kill.
     }
 }

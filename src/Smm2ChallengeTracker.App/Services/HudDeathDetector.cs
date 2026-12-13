@@ -28,6 +28,7 @@ internal sealed class HudDeathDetector : IDisposable
 
     public IReadOnlyList<HudTransition> ObserveTransitions(GameFrame frame, DateTimeOffset at)
     {
+        ObjectDisposedException.ThrowIf(_handle == IntPtr.Zero, this);
         var pixels = CapturePixels(frame);
         var result = Push(_handle, pixels, at.UtcTicks);
         if (result == 0) throw new InvalidOperationException("사망 감지 프레임을 처리하지 못했습니다.");
@@ -57,7 +58,11 @@ internal sealed class HudDeathDetector : IDisposable
         return pixels;
     }
 
-    public void SetInterval(int intervalMs) => ChangeInterval(_handle, intervalMs);
+    public void SetInterval(int intervalMs)
+    {
+        ObjectDisposedException.ThrowIf(_handle == IntPtr.Zero, this);
+        ChangeInterval(_handle, intervalMs);
+    }
 
     // The card detector has already checked the layout. A code is useful
     // only when all nine glyphs and the embedded course checksum agree.

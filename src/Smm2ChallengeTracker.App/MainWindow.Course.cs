@@ -46,12 +46,8 @@ public partial class MainWindow
         {
             var presets = CourseLayoutWindow.ReadPresets();
             var state = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
-            var layout = state.GetProperty("OverlayLayout").GetRawText();
-            var current = presets.FirstOrDefault(pair =>
-                pair.Value.Width == state.GetProperty("OverlayWidth").GetInt32() &&
-                pair.Value.Height == state.GetProperty("OverlayHeight").GetInt32() &&
-                OverlayFonts.Resolve(pair.Value.Font) == state.GetProperty("OverlayFont").GetString() &&
-                JsonSerializer.Serialize(pair.Value.Elements) == layout).Key;
+            var layout = CourseLayoutWindow.LayoutPreset.FromSnapshot(state);
+            var current = CourseLayoutWindow.LayoutPreset.FindName(presets, layout.Signature());
             QuickPresets.ItemsSource = presets.Keys.ToList();
             QuickPresets.SelectedItem = current;
             PresetInfo.Text = presets.Count == 0 ? "저장한 배치가 없습니다." :
@@ -228,9 +224,10 @@ public partial class MainWindow
     {
         var state = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
         var directions = state.GetProperty("OverlayDirections");
-        foreach (var (key, label) in new[] { ("course-time", "플레이 시간"), ("course-code", "맵 코드"),
-            ("course-deaths", "사망 횟수"), ("course-title", "맵 제목"), ("course-creator", "제작자") })
+        foreach (var metric in OverlayMetrics.Kinds.Where(item => item.Animated))
         {
+            var key = metric.Key;
+            var label = metric.Name;
             var row = new StackPanel
             { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             row.Children.Add(new TextBlock
