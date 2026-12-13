@@ -4,11 +4,21 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
+using System.Windows.Input;
 
 namespace Smm2ChallengeTracker.App;
 
 public partial class MainWindow
 {
+    private sealed class TestObsPasswords : Services.IObsPasswordStore
+    {
+        private readonly Dictionary<string, string> _values = new();
+        public string? Read(string target) => _values.GetValueOrDefault(target);
+        public void Save(string target, string password) => _values[target] = password;
+        public void Delete(string target) => _values.Remove(target);
+    }
+
     // Runs only with --course-ui-test and an explicit isolated --data-dir.
     internal async Task VerifyCourseWindowsAsync(string reportPath)
     {
@@ -16,13 +26,37 @@ public partial class MainWindow
         _courseTracking.SetOverlayLayout([]); // This mode always uses an explicit isolated data directory.
         void Check(string name, bool result)
         { checks[name] = result; if (!result) throw new InvalidOperationException(name); }
+        static void Click(Button button)
+        {
+            if (!button.IsEnabled || !button.IsVisible)
+                throw new InvalidOperationException($"Button {button.Name} visible={button.IsVisible} enabled={button.IsEnabled}");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+
         var directory = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
         Directory.CreateDirectory(directory);
+        bool UsesTrackerFont(DependencyObject element)
+        {
+            // Ignore icon glyphs and system chrome. Include editable text fields.
+            if (element is UIElement { IsVisible: false }) return true;
+            if (element is TextBlock label && label.Text.Any(char.IsLetterOrDigit) && !label.FontFamily.Equals(FontFamily))
+                return false;
+            if (element is TextBox box && !box.FontFamily.Equals(FontFamily))
+                return false;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            {
+                if (!UsesTrackerFont(VisualTreeHelper.GetChild(element, i))) return false;
+            }
+            return true;
+        }
+
         void Capture(Window window, string name)
         {
             window.UpdateLayout();
-            var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(window);
+            var content = (FrameworkElement)window.Content;
+            Check($"pretendard:{name}", UsesTrackerFont(content));
+            var bitmap = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(content);
             var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var file = File.Create(Path.Combine(directory, name + ".png")); encoder.Save(file);
         }
@@ -30,14 +64,17 @@ public partial class MainWindow
         Check("dashboardRegions", Grid.GetColumnSpan(CourseCard) == 3 && Grid.GetRow(RecentPanel) == 2 && CourseHistoryList.Columns.Count == 5);
         Check("settingsAndUrlsHiddenFromTab", !CourseSettingsPanel.IsVisible && !CourseUrlsPanel.IsVisible);
         Check("captureAndHistoryNavigation", HistoryButton.IsVisible && CourseCaptureButton.IsVisible);
+        Check("onlyOneCaptureActionOnDashboard", !SidebarCaptureButton.IsVisible && SidebarDetails.IsVisible);
         History_Click(this, new RoutedEventArgs());
-        Check("historyInMainWindow", Window.GetWindow(_history) == this && _history!.Records.Columns.Count == 9);
+        Check("historyInMainWindow", Window.GetWindow(_history) == this && _history!.Records.Columns.Count == 10);
         var fixturePath = Path.Combine(App.DataDirectory, "history-ui-fixture.json");
         var sample = new Models.CourseTrackingData();
         for (int i = 1; i <= 15; i++)
             sample.Runs.Add(new Models.CourseRun { Code = i == 1 || i == 15 ? "123-456-789" : "987-654-321",
                 Title = "맵 " + i, Creator = "제작자", Mode = i == 1 ? "어마챌" : "일반", StartedAt = DateTimeOffset.UtcNow.AddDays(i),
-                Attempt = i, ElapsedSeconds = i * 10000, Deaths = i });
+                Attempt = i, ElapsedSeconds = i * 10000, Deaths = i,
+                ClearedAt = i % 3 == 0 ? DateTimeOffset.UtcNow.AddDays(i).AddHours(1) : null,
+                EndReason = i % 3 == 1 ? "코스 나감" : "" });
         var at = DateTimeOffset.Now;
         sample.EndlessHistory.Add(new(at.AddHours(-1), 15, 0, "OCR", null));
         sample.EndlessHistory.Add(new(at.AddMinutes(-5), 15, 1, "OCR", null));
@@ -47,10 +84,36 @@ public partial class MainWindow
         var history = new PlayHistoryWindow(service);
         HistoryHost.Content = history; UpdateLayout();
         Check("latestFirstTen", history.Records.Items.Count == 10 && ((PlayHistoryWindow.Row)history.Records.Items[0]).Attempt == 15);
+        Check("historySearchAndMemoHint", history.SearchHint.IsVisible &&
+            history.MemoTarget.Text.Contains("기록을 선택") && !history.Memo.IsEnabled);
+        Check("noRowNoCopy", !history.CopyHistoryCode.IsEnabled);
+        Check("legacyExitNameInBothTables", Models.CourseRun.ResultLabel("코스 나감") == "나감" &&
+            Models.CourseRun.ResultLabel("맵 나감") == "나감");
+        history.ClearedOnly.IsChecked = true;
+        Check("clearChipFilters", history.Records.Items.Count == 5);
+        history.EndlessOnly.IsChecked = true;
+        Check("chipsCombine", history.Records.Items.Count == 0 && history.Empty.IsVisible);
+        history.ClearedOnly.IsChecked = false;
+        history.Query.Text = "123456789";
+        Check("chipsCombineWithSearch", history.Records.Items.Count == 1 &&
+            ((PlayHistoryWindow.Row)history.Records.Items[0]).Attempt == 1);
+        history.Query.Clear();
+        history.EndlessOnly.IsChecked = false;
+        Check("resultsRemainSortable", history.Records.Columns[2].SortMemberPath == "Result" &&
+            history.Records.Columns[2].CanUserSort);
         history.Next_Click(this, new RoutedEventArgs());
         Check("lastPageFive", history.Records.Items.Count == 5 && ((PlayHistoryWindow.Row)history.Records.Items[0]).Attempt == 5);
-        history.Records.SelectedIndex = 0; history.Memo.Text = "저장 테스트"; history.SaveMemo_Click(this, new RoutedEventArgs());
+        history.Records.SelectedIndex = 0;
+        Check("memoIdentifiesRun", history.MemoTarget.Text.Contains("맵 5") &&
+            history.MemoTarget.Text.Contains("5회차") && history.SaveMemo.IsEnabled);
+        history.Memo.Text = "저장 테스트";
+        history.SaveMemo_Click(this, new RoutedEventArgs());
         Check("notePersistsOnOneRun", new Services.CourseTrackingService(fixturePath).ReadPlayHistory().Single(x => x.Note == "저장 테스트").Attempt == 5);
+        history.Query.Text = "저장 테스트";
+        Check("searchFindsNoteAndHidesHint", history.Records.Items.Count == 1 && !history.SearchHint.IsVisible);
+        history.Query.Text = "클리어";
+        Check("clearResultsAreSearchable", history.Records.Items.Count == 5 &&
+            history.Records.Items.OfType<PlayHistoryWindow.Row>().All(row => row.Result == "클리어"));
         history.Query.Text = "어마챌";
         Check("legacyModeSearch", history.Records.Items.Count == 1);
         history.Query.Text = "123456789";
@@ -58,49 +121,176 @@ public partial class MainWindow
         history.Query.Text = "없는 제작자";
         Check("emptyHistoryResult", history.Empty.IsVisible);
         history.Query.Clear();
-        Capture(this, "play-history"); HistoryHost.Content = _history;
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        Capture(this, "play-history");
+        history.Records.SelectedIndex = 0;
+        Capture(this, "play-history-selected");
+        Check("copyUsesSelectedHistoryCode", history.CopyHistoryCode.IsEnabled &&
+            (string)history.CopyHistoryCode.ToolTip == "123-456-789");
+        Check("historyRowUsesFullWidth",
+            Math.Abs(history.Records.Columns.Sum(c => c.ActualWidth) - history.Records.ActualWidth) <= 1);
+        HistoryHost.Content = _history;
         Graph_Click(this, new RoutedEventArgs());
         var graph = new EndlessGraph(service); GraphHost.Content = graph;
         Check("graphMigratesOnlyLifeChanges", service.ReadLifePoints().Count == 2);
         graph.RangeMode.SelectedIndex = 1; graph.Low.Text = "1"; graph.High.Text = "2"; graph.Refresh();
-        Check("graphClearRange", graph.Summary.Text.Contains("1건"));
+        Check("graphClearRange", graph.SummaryText.Contains("1건"));
         graph.High.Text = "1"; graph.Refresh();
-        Check("graphCarriesLifeAcrossClearBoundary", graph.Summary.Text.Contains("0건") && graph.Empty.Visibility == Visibility.Collapsed);
+        Check("graphCarriesLifeAcrossClearBoundary", graph.SummaryText.Contains("0건") && graph.Empty.Visibility == Visibility.Collapsed);
         graph.RangeMode.SelectedIndex = 0; graph.From.SelectedDate = DateTime.Today.AddDays(1); graph.Until.SelectedDate = DateTime.Today.AddDays(2); graph.Refresh();
-        Check("graphPeriodFilter", graph.Summary.Text.Contains("0건"));
-        graph.From.SelectedDate = DateTime.Today.AddDays(-1); graph.Refresh(); Capture(this, "endless-graph");
+        Check("graphPeriodFilter", graph.SummaryText.Contains("0건"));
+        graph.From.SelectedDate = DateTime.Today.AddDays(-1);
+        graph.Refresh();
+        Check("graphShowsRangeAndFinalLives", graph.SummaryText.Contains("최저 14") &&
+            graph.SummaryText.Contains("최고 15") && graph.SummaryText.Contains("마지막 14"));
+        Capture(this, "endless-graph");
+        Check("lifeTrendShowsNetChange", graph.SummaryText.Contains("변화 -1"));
+        var dateField = (TextBox)graph.From.Template.FindName("PART_TextBox", graph.From);
+        var calendar = (Button)graph.From.Template.FindName("PART_Button", graph.From);
+        Check("dateAndCalendarAreAligned", Math.Abs(dateField.ActualHeight - calendar.ActualHeight) <= 2 &&
+            dateField.VerticalContentAlignment == VerticalAlignment.Center);
+        Click(calendar);
+        Check("datePickerOpens", graph.From.IsDropDownOpen);
+        graph.From.IsDropDownOpen = false;
+        graph.Until.SelectedDate = DateTime.Today.AddDays(-2);
+        graph.Refresh();
+        Check("invalidDateRangeExplained", graph.Empty.IsVisible && graph.Empty.Text.Contains("종료일"));
         GraphHost.Content = _graph;
         Game_Click(this,new RoutedEventArgs()); UpdateLayout();
         Check("captureToggleStartsInStartState", CaptureLabel.Text == "캡처 시작" && CaptureIcon.Text == "\uE768" && CaptureStatus.Text.Contains("대기"));
         Capture(this, "tracking-tab");
+        Check("noCopyForUnknownCourse", !CopyCodeButton.IsVisible);
+        var waitingColumns = CourseHistoryList.Columns.Select(c => c.ActualWidth).ToArray();
         var preview = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(_courseTracking.Snapshot()))!;
         var previewRun = new Models.CourseRun { Code = "ABC-123-XYZ", Title = "구름 위의 산책", Creator = "하늘별", Mode = "일반", Attempt = 2, Deaths = 3, ElapsedSeconds = 754 };
         preview["Course"] = JsonSerializer.SerializeToNode(previewRun);
         preview["RecentRuns"] = JsonSerializer.SerializeToNode(new[] { previewRun, new Models.CourseRun { Code = "123-456-789", Title = "시계탑의 비밀", Attempt = 1, Deaths = 2, ElapsedSeconds = 472, ClearedAt = DateTimeOffset.Now } });
         preview["Tracking"] = true; preview["IsCourseActive"] = true;
         preview["Source"] = "캡처보드"; preview["Detected"] = "플레이 중";
-        RenderDashboard(JsonSerializer.SerializeToElement(preview));
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         Check("activeDashboardFields", CourseLiveTitle.Text == previewRun.Title && CourseCode.Text == previewRun.Code &&
             CourseCreator.Text.Contains(previewRun.Creator) && CourseTime.Text == "00:12:34" && CourseAttempt.Text == "2회차" && CourseDeaths.Text == "3회" &&
             CourseHistoryList.Items.Count == 2 && CaptureLabel.Text == "캡처 중지");
         Capture(this, "tracking-dashboard-active");
-        preview["Tracking"] = false; preview["Error"] = "영상 소스 연결 끊김";
-        RenderDashboard(JsonSerializer.SerializeToElement(preview));
+        Check("dashboardStopIconFilled", CaptureStopIcon.IsVisible && !CaptureIcon.IsVisible &&
+            CaptureStopIcon.Fill == CourseCaptureButton.Foreground);
+        Check("cannotReloadSourcesDuringCapture", !LoadSourcesButton.IsEnabled);
+        Check("recentColumnsStable", waitingColumns.SequenceEqual(CourseHistoryList.Columns.Select(c => c.ActualWidth)));
+        Check("copyUsesShownCode", CopyCodeButton.IsVisible && (string)CopyCodeButton.Tag == previewRun.Code);
+
+        preview["IsEndless"] = true;
+        preview["EndlessClearsKnown"] = true;
+        preview["EndlessClears"] = 508;
+        preview["EndlessClearsSource"] = "어마챌 지도 확인";
+        preview["EndlessLives"] = 13;
+        preview["Detected"] = "Playing";
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
+        Check("localizedSignalAndMap", DescribeSignal("Playing") == "플레이 중" &&
+            CourseLiveHealth.Text.Contains("초 간격") && !CourseLiveHealth.Text.Contains("Playing") &&
+            CourseMode.Text == "어마챌" && CourseLives.Text == "목숨 13" && CourseClears.Text == "508클");
+        var simulated = new Services.CourseTracker();
+        var seen = DateTimeOffset.UtcNow;
+        simulated.ObserveMap(new(seen, 508, Both: true), seen);
+        simulated.ObserveMap(new(seen.AddSeconds(4), 512, Both: true), seen.AddSeconds(5));
+        var review = (simulated.MapWarning, simulated.SuggestedClears);
+        RenderMapReview(review);
+        Capture(this, "tracking-map-warning");
+        Check("mapNoticeVisible", MapNotice.IsVisible && MapNoticeText.Text.Contains("508클"));
+        Check("inlineReviewUsesBothValues", QuickKeep.IsVisible && QuickApply.IsVisible &&
+            QuickKeep.Content.ToString() == "508클 유지" && QuickApply.Content.ToString() == "512클로 정정" &&
+            (int?)QuickKeep.Tag == 512 && (int?)QuickApply.Tag == 512);
+        ReviewMap_Click(this, new RoutedEventArgs());
+        Check("mapReviewNavigatesToCorrection", CourseClearsInput.IsVisible && ApplyMapButton.IsVisible &&
+            KeepMapButton.IsVisible && (int?)ApplyMapButton.Tag == 512);
+        Check("longSessionShowsTotalHours", Models.CourseRun.FormatPlayTime(90061) == "25:01:01");
+        Check("blankNeverResetsTotal", !SetClearsButton.IsEnabled && CourseClearsInput.Text.Length == 0);
+        CourseClearsInput.Text = "잘못된 값";
+        Check("invalidCorrectionDisabled", !SetClearsButton.IsEnabled);
+        CourseClearsInput.Text = "508";
+        Check("validCorrectionAvailable", SetClearsButton.IsEnabled);
+        CourseClearsInput.Clear();
+
+        var normalWidth = Width;
+        var normalHeight = Height;
+        Width = MinWidth;
+        Height = MinHeight;
+        Capture(this, "settings-compact");
+        Check("compactBrandFits", AppName.Text == "SMM2" && AppName.IsVisible &&
+            AppName.ActualWidth > 0 && AppName.ActualWidth + 4 <= Brand.ActualWidth);
+        Check("compactIconsKeepNamesAndCapture", Navigation.Width == 64 && CompactCapture.IsVisible &&
+            !SidebarDetails.IsVisible && GameButton.ToolTip?.ToString() == "게임 정보" && SidebarCaptureButton.IsVisible);
+        Check("saveRemainsOnScreen", SaveSettingsButton.IsVisible &&
+            SaveSettingsButton.TranslatePoint(new Point(0, SaveSettingsButton.ActualHeight), this).Y < MinHeight);
+        Game_Click(this, new RoutedEventArgs());
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
+        RenderMapReview(review);
+        Capture(this, "dashboard-compact");
+        Check("compactDashboardStopIconFilled", CaptureStopIcon.IsVisible && !CaptureIcon.IsVisible &&
+            SidebarStopIcon.Visibility == Visibility.Collapsed);
+        Check("compactDashboardOneAction", !SidebarCaptureButton.IsVisible &&
+            CourseCaptureButton.IsVisible && CompactCapture.Text.Contains("캡처 중"));
+        Check("compactTableFits", CourseHistoryList.Columns.Sum(column => column.ActualWidth) <= CourseHistoryList.ActualWidth + 1);
+        Check("compactReviewFits", QuickApply.IsVisible &&
+            QuickApply.TranslatePoint(new Point(QuickApply.ActualWidth, 0), CourseCard).X < CourseCard.ActualWidth);
+        RenderMapReview(("클리어 수를 확인하지 못했습니다.", null));
+        Check("noDecisionWithoutSuggestion", MapNotice.IsVisible && !QuickKeep.IsVisible && !QuickApply.IsVisible);
+        Width = normalWidth;
+        Height = normalHeight;
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        RenderMapReview(("", null));
+        Check("staleCorrectionHidden", !MapNotice.IsVisible && ApplyMapButton.Tag == null && !KeepMapButton.IsVisible);
+
+        preview["Tracking"] = false;
+        preview["Error"] = "영상 소스 연결 끊김";
+        CourseActionStatus.Text = "설정을 저장했습니다.";
+        RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: false);
         Check("stoppedCaptureKeepsError", CaptureStatus.Text.Contains("오류") && CourseLiveHealth.Text == "영상 소스 연결 끊김");
         RenderCourseState();
-        ShowCourseWindow(false); UpdateLayout();
+        Check("previousCaptureErrorDoesNotEraseNewAction", CourseActionStatus.Text == "설정을 저장했습니다.");
+        ShowCourseWindow(false);
+        UpdateLayout();
+        Check("navigationClearsPreviousAction", CourseActionStatus.Text == "");
         Check("settingsInMainWindow", Window.GetWindow(CourseObsAddress) == this && CourseObsAddress.IsVisible);
+        Check("noPasswordByDefault", _passwords is TestObsPasswords &&
+            RememberObsPassword.IsChecked == false && !ForgetObsPassword.IsVisible);
+        var credentialTarget = Services.WindowsObsPasswords.Target("ws://localhost:4455");
+        Check("passwordBoundToExactServer",
+            credentialTarget != null && credentialTarget == Services.WindowsObsPasswords.Target("ws://LOCALHOST:4455/") &&
+            credentialTarget != Services.WindowsObsPasswords.Target("ws://localhost:4456") &&
+            credentialTarget != Services.WindowsObsPasswords.Target("wss://localhost:4455") &&
+            Services.WindowsObsPasswords.Target("wss://localhost/Test") != Services.WindowsObsPasswords.Target("wss://localhost/test") &&
+            Services.WindowsObsPasswords.Target("ws://user:pass@localhost:4455") == null);
         CourseObsPassword.Password = "isolated-test";
         CourseCaptureIntervalInput.Text = "1.25";
+        DetectShortFadesInput.IsChecked = true;
         Check("captureIntervalAcceptsCustomSeconds", CourseOptions().CaptureIntervalMs == 1250);
         SaveCourseOptions(CourseOptions());
-        Check("captureIntervalPersists", JsonSerializer.Deserialize<Models.CourseConnectionSettings>(File.ReadAllText(CourseOptionsPath))!.CaptureIntervalMs == 1250);
+        var savedSettings = JsonSerializer.Deserialize<Models.CourseConnectionSettings>(File.ReadAllText(CourseOptionsPath))!;
+        Check("settingsNeverContainPassword", !File.ReadAllText(CourseOptionsPath).Contains("isolated-test") &&
+            !File.ReadAllText(CourseOptionsPath).Contains("Password"));
+        Check("captureIntervalPersists", savedSettings.CaptureIntervalMs == 1250);
+        Check("shortFadeChoicePersists", savedSettings.DetectShortFades);
+        DetectShortFadesInput.IsChecked = false;
         var blankPath = Path.Combine(directory, "capture-test.png");
         var savedAddress = CourseObsAddress.Text;
         var savedSource = CourseSourceInput.Text;
         CourseImageInput.Text = "";
+        CourseSourceInput.Text = "";
+        Game_Click(this, new RoutedEventArgs());
+        CourseCapture_Click(this, new RoutedEventArgs());
+        Check("missingSourceOpensSettings", CourseSourceInput.IsVisible && !_captureChanging &&
+            CourseActionStatus.Text.Contains("게임 화면 소스") && CourseCaptureButton.IsEnabled);
         CourseSourceInput.Text = "verification-capture";
         CourseObsAddress.Text = "invalid-obs-address";
+        Check("addressChangeClearsPassword", CourseObsPassword.Password.Length == 0);
+        CourseObsPassword.Password = "never-store";
+        RememberObsPassword.IsChecked = true;
+        CourseCapture_Click(this, new RoutedEventArgs());
+        for (var i = 0; i < 200 && _captureChanging; i++) await Task.Delay(50);
+        Check("failedConnectionCannotSave", _passwordTarget == null &&
+            _passwords.Read(Services.WindowsObsPasswords.Target(savedAddress)!) == null);
+        RememberObsPassword.IsChecked = false;
         CourseCapture_Click(this, new RoutedEventArgs());
         for (var i = 0; i < 200 && _captureChanging; i++) await Task.Delay(50);
         Check("captureStartAutomaticallyAttemptsObsConnection",
@@ -114,6 +304,7 @@ public partial class MainWindow
             {
                 CourseObsAddress.Text = address;
                 CourseObsPassword.Password = "test-password";
+                RememberObsPassword.IsChecked = true;
                 CourseSourceInput.Text = "Capture";
                 CourseCapture_Click(this, new RoutedEventArgs());
                 for (var i = 0; i < 160; i++)
@@ -127,6 +318,20 @@ public partial class MainWindow
                 var received = snapshot.GetProperty("Tracking").GetBoolean() &&
                     snapshot.GetProperty("LastFrameAt").ValueKind != JsonValueKind.Null;
                 await _courseTracking.StopAsync();
+                var target = Services.WindowsObsPasswords.Target(address)!;
+                Check("optInWritesOnlyAfterAuth", _passwords.Read(target) == "test-password" &&
+                    _courseObs.UsedPassword && !File.ReadAllText(CourseOptionsPath).Contains("test-password") &&
+                    !JsonSerializer.Serialize(_courseTracking.OverlaySnapshot()).Contains("test-password"));
+                CourseObsAddress.Text = savedAddress;
+                LoadObsPassword();
+                Check("neverPrefillAnotherServer", CourseObsPassword.Password == "" && RememberObsPassword.IsChecked == false);
+                CourseObsAddress.Text = address;
+                LoadObsPassword();
+                Check("rememberedOnlyForMatchingServer", CourseObsPassword.Password == "test-password" &&
+                    ForgetObsPassword.Visibility == Visibility.Visible);
+                ForgetObsPassword_Click(this, new RoutedEventArgs());
+                Check("forgetClearsStoredAndEnteredValue", _passwords.Read(target) == null &&
+                    CourseObsPassword.Password == "" && RememberObsPassword.IsChecked == false);
                 CourseObsAddress.Text = savedAddress;
                 CourseSourceInput.Text = savedSource;
                 CourseObsPassword.Password = "isolated-test";
@@ -137,11 +342,29 @@ public partial class MainWindow
         CourseCapture_Click(this, new RoutedEventArgs());
         for (var i = 0; i < 40 && _captureChanging; i++) await Task.Delay(50);
         RenderCourseState();
-        Check("captureButtonTogglesToStop", CaptureLabel.Text == "캡처 중지" && CaptureIcon.Text == "\uE71A" && CaptureStatus.Text.Contains("캡처 중") && JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("IntervalMs").GetInt32() == 100);
-        CourseCapture_Click(this, new RoutedEventArgs());
+        History_Click(this, new RoutedEventArgs());
+        UpdateLayout();
+        Check("globalCaptureAvailableOffDashboard", !GamePanel.IsVisible && SidebarCaptureButton.IsVisible &&
+            SidebarCaptureButton.IsEnabled && SidebarSource.Text == "이미지 테스트");
+        Check("captureButtonTogglesToStop", CaptureLabel.Text == "캡처 중지" && CaptureStatus.Text.Contains("캡처 중") &&
+            SidebarStopIcon.IsVisible && SidebarStopIcon.Fill == SidebarCaptureButton.Foreground &&
+            JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("IntervalMs").GetInt32() == 100);
+        Click(SidebarCaptureButton);
         for (var i = 0; i < 40 && _captureChanging; i++) await Task.Delay(50);
         RenderCourseState();
-        Check("captureButtonStopsAndReturnsToStart", CaptureLabel.Text == "캡처 시작" && CaptureIcon.Text == "\uE768" && CaptureStatus.Text.Contains("대기") && !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("Tracking").GetBoolean());
+        Check("stopDoesNotChangeTab", HistoryHost.IsVisible && SidebarCaptureButton.IsEnabled);
+        Click(SidebarCaptureButton);
+        for (var i = 0; i < 40 && _captureChanging; i++) await Task.Delay(50);
+        RenderCourseState();
+        Check("sidebarStartsOnHistory", HistoryHost.IsVisible && CaptureLabel.Text == "캡처 중지");
+        Click(SidebarCaptureButton);
+        for (var i = 0; i < 40 && _captureChanging; i++) await Task.Delay(50);
+        RenderCourseState();
+        ShowCourseWindow(false);
+        Check("captureButtonStopsAndReturnsToStart", CaptureLabel.Text == "캡처 시작" &&
+            CaptureIcon.Text == "\uE768" && CaptureIcon.Visibility == Visibility.Visible &&
+            !SidebarStopIcon.IsVisible && CaptureStopIcon.Visibility == Visibility.Collapsed &&
+            CaptureStatus.Text.Contains("대기") && !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("Tracking").GetBoolean());
         CourseImageInput.Text = "";
         Capture(this, "tracking-settings");
         Game_Click(this, new RoutedEventArgs()); ShowCourseWindow(false);
@@ -156,17 +379,99 @@ public partial class MainWindow
         Check("sixEffectChoicesAvailable", choice.Items.Count == 6);
         Check("directionChoiceSaves", JsonSerializer.SerializeToElement(_courseTracking.Snapshot())
             .GetProperty("OverlayDirections").GetProperty("course-time").GetString() == "right");
-        Capture(this, "overlay-urls");
+        var previewButton = (Button)row.Children[2];
+        var sampleText = (TextBlock)((Border)row.Children[3]).Child;
+        var previewPanel = (Border)row.Children[3];
+        Check("allRowsShowExamplesAtRest", CourseAnimationRows.Children.OfType<StackPanel>()
+            .All(r => ((Border)r.Children[3]).Child is TextBlock { Text.Length: > 0, Opacity: > 0 and < 1 }));
+        Check("previewHasOwnSurface", previewPanel.Background != null && previewPanel.CornerRadius.TopLeft > 0);
+        Click(previewButton);
+        Check("previewButtonStartsOpacityAnimation", sampleText.HasAnimatedProperties);
+        Check("previewButtonStartsMovement", ((TranslateTransform)sampleText.RenderTransform).HasAnimatedProperties);
+        Check("effectPreviewLocal",
+            JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot())
+                .GetProperty("OverlayDirections").GetProperty("course-time").GetString() == "right");
+        // A hidden window may not receive a render tick during a wall-clock delay.
+        foreach (var (direction, x, y) in new[] {
+            ("left", -72, 0), ("up", 0, -72), ("down", 0, 72),
+            ("fade", 0, 0), ("none", 0, 0), ("right", 72, 0) })
+        {
+            var effect = PreviewEffect(sampleText, direction);
+            effect.Pause(sampleText);
+            var slide = (TranslateTransform)sampleText.RenderTransform;
+            void Seek(double seconds) => effect.SeekAlignedToLastTick(sampleText,
+                TimeSpan.FromSeconds(seconds), TimeSeekOrigin.BeginTime);
+            Seek(0);
+            Check($"previewStart:{direction}", slide.X == x && slide.Y == y &&
+                sampleText.Opacity == (direction == "none" ? 1 : 0));
+            Seek(.6);
+            Check($"previewVisible:{direction}", sampleText.Opacity == 1 && slide.X == 0 && slide.Y == 0);
+            if (direction == "right") Capture(this, "overlay-urls");
+            Seek(1.7);
+            Check($"previewStopped:{direction}", sampleText.Opacity == .6);
+            effect.Remove(sampleText);
+        }
         Game_Click(this, new RoutedEventArgs()); ShowCourseWindow(true);
         Check("urlsReopenPreservesDirection", choice.SelectedIndex == 1);
         Game_Click(this, new RoutedEventArgs());
         CourseLayout_Click(this, new RoutedEventArgs());
         var editor = _courseLayoutWindow!;
-        Check("editorUsesNotoBold", new Typeface(new FontFamily(new Uri("pack://application:,,,/"), "./Assets/#Noto Sans KR"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal).TryGetGlyphTypeface(out var face) && face.FamilyNames.Values.Any(name => name.StartsWith("Noto Sans KR")) && face.Weight == FontWeights.Bold && "50클회차".All(c => face.CharacterToGlyphMap.ContainsKey(c)));
-        editor.AddElement("course-deaths");
+        UpdateLayout();
+        Check("editorHasMoreSpaceAndKeepsObsStatus", Navigation.Width == 64 && CompactCapture.IsVisible &&
+            CompactCapture.ToolTip?.ToString()?.Contains("OBS") == true);
+        Check("editorShowsCompactBrand", AppName.Text == "SMM2" && AppName.IsVisible);
+        Check("noHistoryOnEditorEntry", !editor.UndoEdit.IsEnabled && !editor.HudGuide.IsVisible);
+        editor.ShowHud.IsChecked = true;
+        editor.UpdateLayout();
+        Check("guideIsEditorOnly", editor.HudGuide.IsVisible && !editor.HudGuide.IsHitTestVisible &&
+            !editor.ApplyButton.IsEnabled && editor.Surface.Children.Count == 0 &&
+            Math.Abs(editor.HudGuide.ActualWidth - editor.CanvasView.ActualWidth) <= 1);
+        editor.ShowHud.IsChecked = false;
+        Check("editorInitiallyClean", !editor.ApplyButton.IsEnabled && !editor.Inspector.IsVisible);
+        Check("allOverlayTilesVisible", editor.TilePanel.IsVisible && editor.Tiles.Children.Count == 12);
+        var legacy = JsonSerializer.Deserialize<CourseLayoutWindow.LayoutPreset>(
+            """{"Width":1280,"Height":720,"Elements":[]}""");
+        Check("legacyPresetDefaultsToNoto", legacy?.Font == Models.OverlayFonts.NotoSansKR);
+        var noto = new Typeface(editor.PreviewFont, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        Check("editorDefaultsToNotoBold", (string)editor.FontChoice.SelectedItem == Models.OverlayFonts.NotoSansKR &&
+            noto.TryGetGlyphTypeface(out var notoFace) && notoFace.Weight == FontWeights.Bold &&
+            notoFace.FamilyNames.Values.Any(name => name.StartsWith("Noto Sans KR", StringComparison.Ordinal)) &&
+            "ABC-0123456789맵클회차".All(c => notoFace.CharacterToGlyphMap.ContainsKey(c)));
+        foreach (var weight in new[] { FontWeights.Normal, FontWeights.SemiBold, FontWeights.Bold })
+        {
+            var typeface = new Typeface(FontFamily, FontStyles.Normal, weight, FontStretches.Normal);
+            Check($"embeddedPretendard{weight}", typeface.TryGetGlyphTypeface(out var face)
+                && face.FamilyNames.Values.Any(name => name.StartsWith("Pretendard", StringComparison.Ordinal))
+                && face.Weight == weight && "ABC-0123456789맵클회차".All(c => face.CharacterToGlyphMap.ContainsKey(c)));
+        }
+        Button Tile(string key) => editor.Tiles.Children.OfType<Button>().Single(b => (string)b.Tag == key);
+        Click(Tile("course-deaths"));
+        Check("singleClickAddsAnAutoSizedLayer", editor.ApplyButton.IsEnabled &&
+            editor.AutoSizeMode.IsChecked == true && editor.Elements.Single().Kind == "course-deaths");
+        Click(editor.RemoveButton);
+        Check("removingOnlyLayerReturnsToClean", !editor.ApplyButton.IsEnabled && editor.UndoButton.IsVisible);
+        Click(editor.UndoButton);
+        Check("undoRestoresDeletedLayer", editor.Elements.Single().Kind == "course-deaths" &&
+            !editor.Toast.IsVisible && editor.ApplyButton.IsEnabled);
         editor.SetFields(120, 220, 600, 180, 72);
+        Check("manualBoxAndAlignmentAreShown", editor.ManualSizeMode.IsChecked == true && editor.AlignStart.IsChecked == true);
+        void Press(UIElement target, Key key)
+        {
+            UpdateLayout();
+            target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target),
+                Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        }
+        Press(editor.PositionX, Key.Delete);
+        Check("editingNumbersNeverDeletesLayer", editor.Elements.Count == 1);
+        Press(editor.Surface, Key.Right);
+        editor.Nudge(Key.Down, true);
+        Check("movementUsesBroadcastPixels", editor.Elements[0].X == 121 && editor.Elements[0].Y == 230);
+        editor.Nudge(Key.Left, false);
+        editor.Nudge(Key.Up, true);
         var deathId = editor.Elements.Last().Id;
-        editor.AddElement("course-code");
+        Click(Tile("course-code"));
+        static Rect Bounds(Models.CourseOverlayElement e) => new(e.X, e.Y, e.Width, e.Height);
+        Check("newLayerUsesAnAvailableArea", !Bounds(editor.Elements[0]).IntersectsWith(Bounds(editor.Elements[1])));
         editor.SetFields(600, 50, 1200, 180, 64);
         var codeId = editor.Elements.Last().Id;
         editor.FontInput.Text = "80";
@@ -174,13 +479,77 @@ public partial class MainWindow
         Check("unappliedFontInputSurvivesSelectionChange", editor.Elements.Single(x => x.Id == codeId).FontPoints == 80);
         editor.FontInput.Text = "잘못된 입력";
         Check("invalidInputBlocksSameElementDragSelection", !editor.SelectElement(deathId) && editor.FontInput.Text == "잘못된 입력");
+        editor.FontChoice.SelectedItem = Models.OverlayFonts.Pretendard;
+        Check("changingFontDoesNotLoseInvalidInput", editor.FontInput.Text == "잘못된 입력" &&
+            (string)editor.FontChoice.SelectedItem == Models.OverlayFonts.NotoSansKR);
         editor.FontInput.Text = "72";
         editor.SetResolution(1280, 720);
+        Check("validCorrectionClearsErrorToast", !editor.Toast.IsVisible);
         Check("editorCanvasUsesConfiguredResolution", editor.Surface.Width == 1280 && editor.Surface.Height == 720);
         editor.AutoSizeSelected(); editor.CenterSelected();
         var sized = editor.Elements.Single(x => x.Id == deathId);
         Check("autoSizeShrinksBoxAndCenterFlagSet", sized.AutoSize && sized.Center && sized.Width < 600 && sized.Height < 180);
-        editor.UpdateLayout(); Capture(this, "combined-layout-editor");
+        editor.UpdateLayout();
+        string TopId() => (string)((ListBoxItem)editor.Layers.Items[0]).Tag;
+        Check("topLayerFirst", TopId() == codeId && editor.MoveUp.IsEnabled && !editor.MoveDown.IsEnabled);
+        Click(editor.MoveUp);
+        Check("raisingLayerMatchesCanvas", TopId() == deathId && editor.Elements[^1].Id == deathId &&
+            (string)((Border)editor.Surface.Children[^1]).Tag == deathId && !editor.MoveUp.IsEnabled);
+        Click(editor.MoveDown);
+        Check("loweringLayerRestoresLegacyOrder", TopId() == codeId && editor.Elements[^1].Id == codeId);
+        Click(editor.MoveUp);
+        editor.DropLayer(2);
+        Check("dragToBottom", TopId() == codeId && editor.Elements[0].Id == deathId);
+        editor.DropLayer(0);
+        Check("dragToTop", TopId() == deathId && editor.Elements[^1].Id == deathId);
+        Check("inspectorReflectsActualModes", editor.AutoSizeMode.IsChecked == true && editor.AlignMiddle.IsChecked == true);
+        Capture(this, "combined-layout-editor");
+        editor.ShowHud.IsChecked = true;
+        Capture(this, "editor-hud");
+        editor.ShowHud.IsChecked = false;
+        double originalSize = sized.Height;
+        editor.FontChoice.SelectedItem = Models.OverlayFonts.Pretendard;
+        Check("fontDraftOnlyAffectsPreview", editor.PreviewFont.Equals(FontFamily) &&
+            JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot()).GetProperty("OverlayFont").GetString()
+                == Models.OverlayFonts.NotoSansKR);
+        Check("fontChangeKeepsPlacement", sized.X == 120 && sized.Y == 220 && sized.FontPoints == 72 &&
+            Math.Abs(sized.Height - originalSize) <= 1);
+        Capture(this, "editor-pretendard");
+        Width = MinWidth;
+        Height = MinHeight;
+        Capture(this, "editor-compact");
+        Check("compactSourceShowsConnectionHint", CompactCapture.ToolTip?.ToString()?.Contains("OBS") == true);
+        Check("editorBackAndOrderInCompact", editor.BackButton.IsVisible && editor.MoveDown.IsVisible &&
+            editor.MoveDown.TranslatePoint(new Point(editor.MoveDown.ActualWidth, 0), this).X < ActualWidth);
+        Check("compactInspectorFits", editor.Inspector.TranslatePoint(new Point(0, editor.Inspector.ActualHeight), editor).Y <= editor.ActualHeight &&
+            editor.Layers.ActualHeight > 80 && !editor.TilePanel.IsVisible && editor.OpenTiles.IsVisible);
+        var compactSize = editor.CanvasView.ActualWidth;
+        Click(editor.OpenTiles);
+        Capture(this, "editor-tiles");
+        Check("compactTilesKeepPreviewSize", editor.TilePanel.IsVisible && editor.Tiles.Columns == 4 &&
+            editor.CanvasView.ActualWidth == compactSize &&
+            editor.CanvasView.TranslatePoint(new Point(0, editor.CanvasView.ActualHeight), editor.Stage).Y <=
+            editor.TilePanel.TranslatePoint(new Point(), editor.Stage).Y + 1);
+        Click(Tile("course-lives"));
+        Check("addingClosesCompactTiles", !editor.TilePanel.IsVisible && editor.Elements.Count == 3);
+        Click(editor.RemoveButton);
+        Check("deleteOffersUndo", editor.UndoButton.IsVisible);
+        editor.Nudge(Key.Right, false);
+        Check("noUndoOverNewerWork", !editor.UndoButton.IsVisible);
+        editor.Nudge(Key.Left, false);
+        Click(editor.BackButton);
+        Check("backToUrlsWithoutPublishing", CourseUrlsPanel.IsVisible && OpenEditorButton.IsVisible &&
+            JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot()).GetProperty("OverlayLayout").GetArrayLength() == 0);
+        Capture(this, "overlay-compact");
+        Click(OpenEditorButton);
+        Check("backRetainsDraft", _courseLayoutWindow == editor && editor.Elements.Count == 2 && TopId() == deathId);
+        Height = normalHeight;
+        Width = 1066;
+        UpdateLayout();
+        Check("editorStableAtWidthBreakpoint", editor.OpenTiles.IsVisible && Navigation.Width == 64);
+        Width = normalWidth;
+        UpdateLayout();
+        Check("editorRestoresWideTiles", editor.TilePanel.IsVisible && !editor.OpenTiles.IsVisible && editor.Tiles.Columns == 6);
         editor.SelectElement(codeId);
         editor.SetFields(100, 100, 260, 90, 80);
         editor.FitFontSelected();
@@ -189,19 +558,96 @@ public partial class MainWindow
         editor.AutoSizeSelected();
         editor.SetFields(1280 - fitted.Width, 720 - fitted.Height, fitted.Width, fitted.Height, fitted.FontPoints);
         Check("fittedBoxCanTouchBottomRight", fitted.X + fitted.Width == 1280 && fitted.Y + fitted.Height == 720);
-        editor.ApplyAndClose();
+        editor.Nudge(Key.Right, true);
+        editor.Nudge(Key.Down, false);
+        Check("nudgeConstrainedToCanvas", fitted.X + fitted.Width == 1280 && fitted.Y + fitted.Height == 720);
+        Click(editor.ApplyButton);
+        Check("wideNavigationRestoredOnPublish", Navigation.Width == 178 && AppName.Text == "SMM2 Tracker");
         Check("applyClosesAndSavesCanvasResolution", !editor.IsVisible && JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("OverlayWidth").GetInt32() == 1280);
         var layout = JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("OverlayLayout");
+        Check("fontAppliedToBroadcast", OverlayFontLabel.Text == Models.OverlayFonts.Pretendard &&
+            JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot()).GetProperty("OverlayFont").GetString()
+                == Models.OverlayFonts.Pretendard);
+        Check("urlsResolutionAndLayerOrderMatch", OverlayResolution.Text == "1280 × 720 px" &&
+            layout[1].GetProperty("Id").GetString() == deathId);
         Check("layoutAddsPlacesSizesAndSaves", layout.EnumerateArray().Any(x => x.GetProperty("Id").GetString() == deathId && x.GetProperty("X").GetDouble() == 120 && x.GetProperty("Y").GetDouble() == 220 && x.GetProperty("FontPoints").GetDouble() == 72));
         CourseLayout_Click(this, new RoutedEventArgs()); editor = _courseLayoutWindow!;
         Check("layoutRestoresOnReopen", editor.Elements.Any(x => x.Id == deathId && x.X == 120 && x.FontPoints == 72));
-        var presetName = "검증-" + Guid.NewGuid().ToString("N");
-        editor.SaveNamedPreset(presetName);
+        Check("savedOrderReopensTopFirst", TopId() == deathId);
+        Check("editorReopensWithFont", (string)editor.FontChoice.SelectedItem == Models.OverlayFonts.Pretendard);
+        const string presetTitle = "일반 방송";
+        var presetName = CourseLayoutWindow.ReadPresets().ContainsKey(presetTitle)
+            ? "검증-" + Guid.NewGuid().ToString("N") : presetTitle;
+        Check("appliedEditorHasNoPendingChanges", !editor.ApplyButton.IsEnabled);
+        UpdateLayout();
+        var initialDraft = JsonSerializer.Serialize(editor.Elements);
+        editor.Nudge(Key.Left, true);
+        editor.DropLayer(2);
+        Click(editor.UndoEdit);
+        Check("undoLayerReorderKeepsEarlierNudge", TopId() == deathId &&
+            editor.Elements[^1].X == 110 && editor.ApplyButton.IsEnabled);
+        Click(editor.UndoEdit);
+        Check("undoRevertsToPublished", !editor.ApplyButton.IsEnabled &&
+            JsonSerializer.Serialize(editor.Elements) == initialDraft && !editor.UndoEdit.IsEnabled);
+        editor.AlignEnd.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var aligned = editor.Elements[^1];
+        Check("rightAlignmentSwitchesOffCenter", aligned.AlignRight && !aligned.Center &&
+            editor.AlignEnd.IsChecked == true);
+        var fixedEdge = aligned.X + aligned.Width;
+        editor.FontInput.Text = "48";
+        editor.SelectElement(aligned.Id);
+        Check("autoSizeRetainsRightEdge", aligned.Width + aligned.X == fixedEdge);
+        Click(editor.UndoEdit);
+        Click(editor.UndoEdit);
+        Check("undoRightAndFont", !editor.ApplyButton.IsEnabled && JsonSerializer.Serialize(editor.Elements) == initialDraft);
+        editor.FontInput.Text = "오류";
+        Click(editor.UndoEdit);
+        Check("undoInvalidField", editor.FontInput.Text == "72" && !editor.ApplyButton.IsEnabled);
+        editor.Nudge(Key.Right, true);
+        editor.Nudge(Key.Left, true);
+        Check("movingBackClearsDirtyState", !editor.ApplyButton.IsEnabled);
+        Capture(this, "editor-applied");
+        Click(editor.PresetButton);
+        editor.NewPresetName.Text = " ";
+        Click(editor.SavePreset);
+        Check("emptyPresetNameKeepsMenuOpen", editor.PresetLayer.IsVisible && editor.PresetError.IsVisible);
+        editor.NewPresetName.Text = presetName;
+        Check("newPresetSaysSave", (string)editor.SavePreset.Content == "저장" && !editor.PresetError.IsVisible);
+        Click(editor.SavePreset);
+        Check("saveDoesNotChangeBroadcast", !editor.PresetLayer.IsVisible && !editor.ApplyButton.IsEnabled);
         editor.SelectElement(deathId); editor.RemoveSelected(); editor.SetResolution(1920, 1080);
+        editor.FontChoice.SelectedItem = Models.OverlayFonts.NotoSansKR;
+        Click(editor.PresetButton);
+        Check("existingPresetSaysReplace", (string)editor.SavePreset.Content == "덮어쓰기");
+        editor.NewPresetName.Text += " ";
+        Check("presetTrimsBeforeReplace", (string)editor.SavePreset.Content == "덮어쓰기");
+        editor.NewPresetName.Text = presetName;
+        Capture(this, "editor-presets");
+        var presetRow = editor.PresetRows.Children.OfType<DockPanel>().Single(r =>
+            r.Children[1] is Button b && (string)b.ToolTip == presetName + " 불러오기");
+        Click((Button)presetRow.Children[1]);
+        Check("presetOffersUndoEvenWhenMatchingPublished", editor.UndoButton.IsVisible && !editor.ApplyButton.IsEnabled);
+        Click(editor.UndoButton);
+        Check("undoPresetRestoresDraft", editor.Surface.Width == 1920 && editor.Elements.Count == 1 &&
+            (string)editor.FontChoice.SelectedItem == Models.OverlayFonts.NotoSansKR && editor.ApplyButton.IsEnabled);
         editor.LoadNamedPreset(presetName);
+        Check("presetRetainsFont", (string)editor.FontChoice.SelectedItem == Models.OverlayFonts.Pretendard);
+        Check("presetRetainsLayerOrder", TopId() == deathId && editor.Elements[^1].Id == deathId);
         Check("presetRestoresResolutionAndElementSettings", editor.Surface.Width == 1280 && editor.Surface.Height == 720 &&
             editor.Elements.Any(x => x.Id == deathId && x.X == 120 && x.FontPoints == 72 && x.AutoSize && x.Center));
-        editor.SelectElement(deathId); editor.RemoveSelected(); editor.ApplyAndClose();
+        editor.FontChoice.SelectedItem = Models.OverlayFonts.NotoSansKR;
+        editor.ApplyAndClose();
+        Game_Click(this, new RoutedEventArgs());
+        Check("sameLayoutDifferentFontIsCustom", QuickPresets.SelectedItem == null);
+        CourseLayout_Click(this, new RoutedEventArgs());
+        editor = _courseLayoutWindow!;
+        editor.SelectElement(deathId);
+        UpdateLayout();
+        editor.Surface.Focus();
+        Press(editor.Surface, Key.Delete);
+        Check("deleteShortcutOffersUndo", editor.Elements.Count == 1 && editor.UndoButton.IsVisible);
+        Capture(this, "editor-undo");
+        editor.ApplyAndClose();
         Check("layoutRemovesElement", !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("OverlayLayout").EnumerateArray().Any(x => x.GetProperty("Id").GetString() == deathId));
 
         Game_Click(this, new RoutedEventArgs());
@@ -209,8 +655,36 @@ public partial class MainWindow
         Check("compactCaptureAndPresetSelector", CourseCaptureButton.Height == 52 && ApplyQuickPreset.IsEnabled);
         ApplyQuickPreset_Click(this, new RoutedEventArgs());
         var applied = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
+        Check("quickPresetAppliesFont", applied.GetProperty("OverlayFont").GetString() == Models.OverlayFonts.Pretendard);
         Check("quickPresetApplies", applied.GetProperty("OverlayWidth").GetInt32() == 1280 &&
             applied.GetProperty("OverlayLayout").EnumerateArray().Any(x => x.GetProperty("Id").GetString() == deathId) && PresetInfo.Text.Contains(presetName));
+        var first = DateTimeOffset.UtcNow.AddMinutes(-1);
+        void ReadMap(int number, int offset)
+        {
+            var timestamp = first.AddSeconds(offset);
+            _courseTracking.ObserveMap(new(timestamp, number, Both: true), timestamp);
+        }
+        int BroadcastValue() => JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot())
+            .GetProperty("EndlessClears").GetInt32();
+        ReadMap(508, 0);
+        ReadMap(512, 5);
+        RenderCourseState();
+        UpdateLayout();
+        Check("pendingHiddenFromBroadcast", BroadcastValue() == 508 && QuickApply.IsVisible);
+        ReadMap(513, 10);
+        Click(QuickApply);
+        Check("staleClickRespectsNewMap", BroadcastValue() == 508 && (int?)QuickApply.Tag == 513 &&
+            CourseActionStatus.Text.Contains("바뀌었습니다"));
+        Click(QuickKeep);
+        Check("inlineKeepOnDashboard", BroadcastValue() == 508 && !MapNotice.IsVisible && GamePanel.IsVisible);
+        ReadMap(512, 65);
+        RenderCourseState();
+        UpdateLayout();
+        Click(QuickApply);
+        Check("inlineCorrectOnDashboard", BroadcastValue() == 512 && !MapNotice.IsVisible && GamePanel.IsVisible);
+        var reopen = new Services.CourseTrackingService(Path.Combine(App.DataDirectory, "course-tracker.json"));
+        Check("inlineCorrectionPersists", JsonSerializer.SerializeToElement(reopen.OverlaySnapshot())
+            .GetProperty("EndlessClears").GetInt32() == 512);
         File.WriteAllText(reportPath, JsonSerializer.Serialize(new { verifiedAt = DateTimeOffset.Now, checks, errors = Array.Empty<string>() }, new JsonSerializerOptions { WriteIndented = true }));
     }
 }

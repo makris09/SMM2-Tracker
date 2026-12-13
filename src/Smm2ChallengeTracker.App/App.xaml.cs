@@ -57,7 +57,8 @@ public partial class App : Application
         try
         {
             var isolatedWindowCheck = GetArgumentValue(e.Args, "--data-dir") is not null &&
-                (e.Args.Contains("--course-ui-test") || e.Args.Contains("--verify-window-close"));
+                (e.Args.Contains("--course-ui-test", StringComparer.OrdinalIgnoreCase) ||
+                 e.Args.Contains("--verify-window-close", StringComparer.OrdinalIgnoreCase));
             var window = new MainWindow(isolatedWindowCheck);
             window.Show();
             if (e.Args.Contains("--course-ui-test", StringComparer.OrdinalIgnoreCase) &&
