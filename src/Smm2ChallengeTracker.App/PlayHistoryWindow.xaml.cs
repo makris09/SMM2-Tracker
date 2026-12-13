@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Smm2ChallengeTracker.App.Models;
 using Smm2ChallengeTracker.App.Services;
 
@@ -15,10 +16,34 @@ public partial class PlayHistoryWindow : UserControl
     private int _page;
     private string _sort = nameof(Row.Started);
     private ListSortDirection _direction = ListSortDirection.Descending;
-    internal sealed record Row(string Id, string Note, string Code, string Title,
-        string Creator, int Attempt, double Seconds, int Deaths, string Mode,
-        DateTimeOffset Started, string Result)
+    private Row? _memoRow;
+
+    // Compared by reference: the note changes while the row is selected.
+    internal sealed class Row(string id, string note, string code, string title,
+        string creator, int attempt, double seconds, int deaths, string mode,
+        DateTimeOffset started, string result) : INotifyPropertyChanged
     {
+        private string _note = note;
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public string Id => id;
+        public string Code => code;
+        public string Title => title;
+        public string Creator => creator;
+        public int Attempt => attempt;
+        public double Seconds => seconds;
+        public int Deaths => deaths;
+        public string Mode => mode;
+        public DateTimeOffset Started => started;
+        public string Result => result;
+        public string Note
+        {
+            get => _note;
+            set
+            {
+                _note = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Note)));
+            }
+        }
         public string DurationText => CourseRun.FormatPlayTime(Seconds);
         public string DateText => Started.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
@@ -54,12 +79,15 @@ public partial class PlayHistoryWindow : UserControl
 
     internal void Reload()
     {
+        if (!KeepMemo()) return;
         _rows = _tracking.ReadPlayHistory().Select(Row.From).ToList();
         ShowPage();
     }
 
     private void ShowPage()
     {
+        if (!KeepMemo()) return;
+        var selected = _memoRow?.Id;
         var query = Query.Text.Trim();
         var cleared = ClearedOnly.IsChecked == true;
         var endless = EndlessOnly.IsChecked == true;
@@ -71,9 +99,12 @@ public partial class PlayHistoryWindow : UserControl
             view.SortDescriptions.Add(new SortDescription(nameof(Row.Started), ListSortDirection.Descending));
         var pages = Math.Max(1, (view.Count + PageSize - 1) / PageSize);
         _page = Math.Clamp(_page, 0, pages - 1);
-        Records.ItemsSource = view.Cast<Row>().Skip(_page * PageSize).Take(PageSize).ToList();
+        var shown = view.Cast<Row>().Skip(_page * PageSize).Take(PageSize).ToList();
+        Records.ItemsSource = shown;
+        Records.SelectedItem = shown.FirstOrDefault(row => row.Id == selected);
         foreach (var c in Records.Columns) c.SortDirection = c.SortMemberPath == _sort ? _direction : null;
-        CountLabel.Text = $"{view.Count}건      {_page + 1} / {pages} 페이지";
+        CountLabel.Text = $"{view.Count}건";
+        PageLabel.Text = $"{_page + 1} / {pages}";
         Prev.IsEnabled = _page > 0;
         Next.IsEnabled = _page + 1 < pages;
         Empty.Visibility = view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
@@ -111,31 +142,50 @@ public partial class PlayHistoryWindow : UserControl
     {
         if (Memo == null) return;
         var row = Records.SelectedItem as Row;
+        if (row != null && row == _memoRow) return;
+        NoteStatus.Text = "";
+        if (!KeepMemo())
+        {
+            Records.SelectedItem = _memoRow;
+            return;
+        }
+        _memoRow = row;
         CopyHistoryCode.IsEnabled = !string.IsNullOrWhiteSpace(row?.Code);
         CopyHistoryCode.ToolTip = CopyHistoryCode.IsEnabled ? row!.Code : "맵 코드가 있는 기록을 선택하세요.";
-        Memo.IsEnabled = SaveMemo.IsEnabled = row != null;
+        Memo.IsEnabled = row != null;
         MemoTarget.Text = row == null
-            ? "기록을 선택하면 해당 맵에 메모를 남길 수 있습니다."
-            : $"메모  |  {row.Title}  ({row.Code}, {row.Attempt}회차)";
+            ? "기록을 선택하면 해당 맵에 메모를 남길 수 있습니다. 메모는 자동으로 저장됩니다."
+            : $"{row.Title} ({row.Attempt}회차) 메모";
         Memo.Text = row?.Note ?? "";
-        NoteStatus.Text = "";
     }
+
+    private void Memo_Left(object sender, KeyboardFocusChangedEventArgs e) => KeepMemo();
+    private void Memo_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) KeepMemo();
+    }
+
+    // Returns false when the text could not be saved, so callers leave it on screen.
+    internal bool KeepMemo()
+    {
+        if (_memoRow == null || Memo.Text == _memoRow.Note) return true;
+        try
+        {
+            _tracking.SaveNote(_memoRow.Id, Memo.Text);
+            _memoRow.Note = Memo.Text;
+            NoteStatus.Text = "메모를 저장했습니다.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            NoteStatus.Text = "메모를 저장하지 못했습니다. " + ex.Message;
+            return false;
+        }
+    }
+
     private void CopyHistoryCode_Click(object sender, RoutedEventArgs e)
     {
         if (Records.SelectedItem is Row row && !string.IsNullOrWhiteSpace(row.Code))
-            NoteStatus.Text = MainWindow.CopyText(row.Code, $"맵 코드를 복사했습니다.  {row.Code}");
-    }
-
-    internal void SaveMemo_Click(object sender, RoutedEventArgs e)
-    {
-        if (Records.SelectedItem is not Row row) return;
-        try
-        {
-            _tracking.SaveNote(row.Id, Memo.Text);
-            Reload();
-            Records.SelectedItem = Records.Items.OfType<Row>().FirstOrDefault(x => x.Id == row.Id);
-            NoteStatus.Text = "메모를 저장했습니다.";
-        }
-        catch (Exception ex) { NoteStatus.Text = "메모를 저장하지 못했습니다. " + ex.Message; }
+            NoteStatus.Text = MainWindow.CopyText(row.Code, "맵 코드를 복사했습니다.");
     }
 }

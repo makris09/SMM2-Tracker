@@ -80,7 +80,7 @@ internal sealed partial class CourseLayoutWindow
             row.Children.Add(value);
             var layer = new ListBoxItem
             {
-                Content = row, Tag = item.Id, ToolTip = $"{NameOf(item.Kind)}  {value.Text}",
+                Content = row, Tag = item.Id, ToolTip = $"{NameOf(item.Kind)}: {value.Text}",
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
             System.Windows.Automation.AutomationProperties.SetName(layer, $"{NameOf(item.Kind)} {value.Text}");
@@ -171,8 +171,8 @@ internal sealed partial class CourseLayoutWindow
     // Draw the selection inside the box so it never changes text measurement or saved coordinates.
     private sealed class LayerBox : Border
     {
-        private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(194, 173, 255));
-        private static readonly Pen HoverEdge = new(Brushes.SlateGray, 2);
+        private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(255, 208, 46));
+        private static readonly Pen HoverEdge = new(Brushes.Gray, 2);
         private static readonly Pen SelectionEdge = new(Accent, 4);
         private bool _selected;
 

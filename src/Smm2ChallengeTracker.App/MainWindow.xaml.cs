@@ -20,15 +20,15 @@ public partial class MainWindow : Window
         Navigation.Width = compact ? 64 : 178;
         Navigation.Padding = new Thickness(compact ? 10 : 14, 24, compact ? 10 : 14, 24);
         AppName.Text = compact ? "SMM2" : "SMM2 Tracker";
-        AppName.FontSize = compact ? 12 : 19;
+        AppName.FontSize = compact ? 12 : 16;
         Brand.Width = compact ? 44 : double.NaN;
-        Brand.Height = compact ? 34 : double.NaN;
-        Brand.Background = compact ? (System.Windows.Media.Brush)FindResource("NavSelectedBrush") : null;
-        SidebarCaptureButton.Visibility = GamePanel.Visibility == Visibility.Visible
-            ? Visibility.Collapsed : Visibility.Visible;
+        Brand.Margin = new Thickness(compact ? 0 : 12, 0, 0, 20);
+        // The game page has its own capture controls and status.
+        var elsewhere = GamePanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        SidebarCaptureButton.Visibility = elsewhere;
         UpdateSidebarAction();
-        SidebarDetails.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        CompactCapture.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        SidebarDetails.Visibility = compact ? Visibility.Collapsed : elsewhere;
+        CompactCapture.Visibility = compact ? elsewhere : Visibility.Collapsed;
     }
 
     public MainWindow() : this(false, new WindowsObsPasswords()) { }
@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         }
         _overlayServer = new OverlayServer(_courseTracking.OverlaySnapshot, useTestPort ? 0 : port);
         _overlayServer.Start();
+        DeathIcon.Source = OverlayAssets.DeathIcon;
         Closed += (_, _) => _overlayServer.Dispose();
         RenderCourseState();
     }

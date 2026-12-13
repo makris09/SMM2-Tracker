@@ -116,7 +116,7 @@ public sealed class CourseOverlayElement
     public bool Center { get; set; }
     public bool AlignRight { get; set; }
 }
-public sealed class CourseConnectionSettings
+public sealed record CourseConnectionSettings
 {
     public string Address { get; set; } = "ws://127.0.0.1:4455";
     public string SourceName { get; set; } = "";

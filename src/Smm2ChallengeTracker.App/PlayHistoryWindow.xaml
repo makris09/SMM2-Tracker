@@ -1,18 +1,19 @@
 <UserControl x:Class="Smm2ChallengeTracker.App.PlayHistoryWindow"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Background="{StaticResource PageBrush}" Foreground="#F2F3F5">
+             Background="{StaticResource PageBrush}" Foreground="{StaticResource TextBrush}">
   <UserControl.Resources>
     <Style x:Key="QuickFilter" TargetType="ToggleButton">
-      <Setter Property="Background" Value="#2C3140"/>
-      <Setter Property="Foreground" Value="{StaticResource LabelBrush}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+      <Setter Property="Background" Value="{StaticResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource FieldLineBrush}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
       <Setter Property="Margin" Value="8,0,0,0"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ToggleButton">
             <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="1" CornerRadius="18" Padding="13,0">
+                    BorderThickness="1" CornerRadius="4" Padding="13,0">
               <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
             </Border>
           </ControlTemplate>
@@ -20,18 +21,18 @@
       </Setter>
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter Property="BorderBrush" Value="#8686AB"/>
+          <Setter Property="BorderBrush" Value="{StaticResource LabelBrush}"/>
         </Trigger>
         <Trigger Property="IsChecked" Value="True">
-          <Setter Property="Background" Value="{StaticResource NavSelectedBrush}"/>
+          <Setter Property="Background" Value="{StaticResource SelectedBrush}"/>
           <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-          <Setter Property="Foreground" Value="White"/>
+          <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
           <Setter Property="FontWeight" Value="SemiBold"/>
         </Trigger>
       </Style.Triggers>
     </Style>
   </UserControl.Resources>
-  <Grid Margin="22,18">
+  <Grid Margin="24,20">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
@@ -39,14 +40,13 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <TextBlock Text="플레이 기록" Style="{StaticResource PageTitle}" Margin="0,0,0,18"/>
+    <TextBlock Text="플레이 기록" Style="{StaticResource PageTitle}" Margin="0,0,0,16"/>
     <DockPanel Grid.Row="1" Margin="0,0,0,16">
       <Button Content="새로고침" DockPanel.Dock="Right" Click="Reload_Click" Margin="10,0,0,0"/>
       <ToggleButton x:Name="EndlessOnly" DockPanel.Dock="Right" Content="어마챌" Style="{StaticResource QuickFilter}"
                     ToolTip="어마챌에서 플레이한 맵만 표시합니다." Checked="FilterChanged" Unchecked="FilterChanged"/>
       <ToggleButton x:Name="ClearedOnly" DockPanel.Dock="Right" Content="클리어" Style="{StaticResource QuickFilter}"
                     ToolTip="클리어한 맵만 표시합니다." Checked="FilterChanged" Unchecked="FilterChanged"/>
-      <TextBlock Text="검색" VerticalAlignment="Center" Margin="0,0,10,0"/>
       <Grid>
         <TextBox x:Name="Query" TextChanged="FilterChanged" AutomationProperties.Name="플레이 기록 검색"
                  ToolTip="맵 코드, 제목, 제작자, 날짜, 모드, 결과 또는 메모로 검색하세요."/>
@@ -70,8 +70,8 @@
       <DataGrid x:Name="Records" AutoGenerateColumns="False" IsReadOnly="True"
                 Sorting="SortRecords" SelectionChanged="SelectRecord" CanUserAddRows="False"
                 CanUserSortColumns="True" HeadersVisibility="Column" GridLinesVisibility="None"
-                RowBackground="{StaticResource PanelBrush}" AlternatingRowBackground="#292E3D"
-                Background="{StaticResource PanelBrush}" Foreground="#F2F3F5" BorderThickness="0"
+                RowBackground="Transparent" Background="Transparent"
+                Foreground="{StaticResource TextBrush}" BorderThickness="0"
                 RowHeight="39" ColumnHeaderHeight="38" SelectionUnit="FullRow">
         <DataGrid.Columns>
           <DataGridTextColumn Header="맵 코드" Binding="{Binding Code}" Width="111"
@@ -79,7 +79,7 @@
           <DataGridTextColumn Header="맵 제목" Binding="{Binding Title}" Width="2*" MinWidth="110"
                               ElementStyle="{StaticResource TableText}"/>
           <DataGridTemplateColumn Header="결과" SortMemberPath="Result" Width="78"
-                                  HeaderStyle="{StaticResource StatusHeader}" CellTemplate="{StaticResource PlayResult}"/>
+                                  CellTemplate="{StaticResource PlayResult}"/>
           <DataGridTextColumn Header="회차" Binding="{Binding Attempt}" Width="48"
                               HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
           <DataGridTextColumn Header="플레이 시간" Binding="{Binding DurationText}" SortMemberPath="Seconds"
@@ -95,12 +95,6 @@
             <DataGridTextColumn.ElementStyle>
               <Style TargetType="TextBlock" BasedOn="{StaticResource TableText}">
                 <Setter Property="Margin" Value="18,0,4,0"/>
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding Mode}" Value="어마챌">
-                    <Setter Property="Foreground" Value="#D2C9FF"/>
-                    <Setter Property="FontWeight" Value="SemiBold"/>
-                  </DataTrigger>
-                </Style.Triggers>
               </Style>
             </DataGridTextColumn.ElementStyle>
           </DataGridTextColumn>
@@ -112,26 +106,29 @@
                               ElementStyle="{StaticResource TableText}"/>
         </DataGrid.Columns>
       </DataGrid>
-      <TextBlock x:Name="Empty" Text="표시할 플레이 기록이 없습니다." Foreground="#C2C4CE"
+      <TextBlock x:Name="Empty" Text="표시할 플레이 기록이 없습니다." Foreground="{StaticResource LabelBrush}"
                  HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
     </Grid>
 
-    <StackPanel Grid.Row="3" Margin="0,10,0,0">
+    <StackPanel Grid.Row="3" Margin="0,12,0,0">
       <DockPanel>
-        <Button x:Name="Next" DockPanel.Dock="Right" Content="다음 ›" Click="Next_Click"/>
-        <Button x:Name="Prev" DockPanel.Dock="Right" Content="‹ 이전" Click="Prev_Click"/>
+        <Button x:Name="Next" DockPanel.Dock="Right" Content="다음" Click="Next_Click" Margin="0"/>
+        <Button x:Name="Prev" DockPanel.Dock="Right" Content="이전" Click="Prev_Click"/>
+        <TextBlock x:Name="PageLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0"/>
+        <TextBlock x:Name="CountLabel" VerticalAlignment="Center" Foreground="{StaticResource LabelBrush}"/>
+      </DockPanel>
+      <DockPanel Margin="0,16,0,0">
+        <TextBlock x:Name="NoteStatus" DockPanel.Dock="Right" Foreground="{StaticResource LabelBrush}"
+                   Margin="16,0,0,0" AutomationProperties.LiveSetting="Polite"/>
+        <TextBlock x:Name="MemoTarget" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
+      <DockPanel Margin="0,6,0,0">
         <Button x:Name="CopyHistoryCode" DockPanel.Dock="Right" Content="맵 코드 복사" Click="CopyHistoryCode_Click"
-                Margin="0,0,14,0" ToolTipService.ShowOnDisabled="True"/>
-        <TextBlock x:Name="CountLabel" VerticalAlignment="Center"/>
+                Margin="8,0,0,0" MinHeight="34" ToolTipService.ShowOnDisabled="True"/>
+        <TextBox x:Name="Memo" AutomationProperties.Name="플레이 메모" ToolTip="입력을 마치면 자동으로 저장합니다."
+                 LostKeyboardFocus="Memo_Left" KeyDown="Memo_KeyDown"/>
       </DockPanel>
-      <TextBlock x:Name="MemoTarget" Margin="0,8,0,6" FontWeight="SemiBold"
-                 TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-      <DockPanel>
-        <Button x:Name="SaveMemo" Content="메모 저장" DockPanel.Dock="Right"
-                Click="SaveMemo_Click" Margin="8,0,0,0"/>
-        <TextBox x:Name="Memo" AutomationProperties.Name="플레이 메모"/>
-      </DockPanel>
-      <TextBlock x:Name="NoteStatus" TextWrapping="Wrap" Foreground="#CCD0FF"/>
     </StackPanel>
   </Grid>
 </UserControl>

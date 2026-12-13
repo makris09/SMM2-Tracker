@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Smm2ChallengeTracker.App.Models;
@@ -65,7 +64,8 @@ public partial class EndlessGraph : UserControl
         if (error == null) SelectRange(points, from, to);
         Empty.Text = error ?? "선택한 범위에 목숨 기록이 없습니다.";
         Empty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Summary.Inlines.Clear();
+        Summary.Children.Clear();
+        SummaryText = "";
         Metric("목숨 기록", $"{_shown.Count(s => !s.Boundary):N0}건");
         if (_shown.Count > 0)
         {
@@ -84,18 +84,21 @@ public partial class EndlessGraph : UserControl
         Draw();
     }
 
-    internal string SummaryText => string.Concat(Summary.Inlines.OfType<Run>().Select(run => run.Text));
+    internal string SummaryText { get; private set; } = "";
 
-    private void Metric(string label, string value, string? color = null)
+    private void Metric(string label, string value, string color = "TextBrush")
     {
-        if (Summary.Inlines.Count > 0) Summary.Inlines.Add(new Run("        "));
-        Summary.Inlines.Add(new Run(label + " "));
-        Summary.Inlines.Add(new Run(value)
+        SummaryText += $"{label} {value}\n";
+        var metric = new StackPanel { Margin = new Thickness(0, 0, 40, 0) };
+        metric.Children.Add(new TextBlock { Text = label, Foreground = (Brush)FindResource("LabelBrush") });
+        metric.Children.Add(new TextBlock
         {
-            FontSize = 18,
-            FontWeight = FontWeights.Bold,
-            Foreground = color == null ? Brushes.White : (Brush)FindResource(color)
+            Text = value,
+            FontSize = 22,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource(color)
         });
+        Summary.Children.Add(metric);
     }
 
     private void SelectRange(IEnumerable<LifePoint> points, double from, double to)
@@ -140,11 +143,14 @@ public partial class EndlessGraph : UserControl
         const double top = 38;
         double w = Plot.ActualWidth - 96, h = Plot.ActualHeight - top - 44;
         if (_shown.Count == 0 || w <= 0 || h <= 0) return;
+        var ink = (Brush)FindResource("TextBrush");
+        var muted = (Brush)FindResource("LabelBrush");
+        var grid = (Brush)FindResource("LineBrush");
         double lo = _shown.Min(s => Axis(s.Point)), hi = _shown.Max(s => Axis(s.Point));
         int max = Math.Max(4, (int)Math.Ceiling(_shown.Max(s => s.Point.Lives) / 4.0) * 4);
         void Label(string text, double x, double y)
         {
-            var label = new TextBlock { Text = text, Foreground = Brushes.LightGray };
+            var label = new TextBlock { Text = text, Foreground = muted };
             Canvas.SetLeft(label, x);
             Canvas.SetTop(label, y);
             Plot.Children.Add(label);
@@ -156,7 +162,7 @@ public partial class EndlessGraph : UserControl
             Plot.Children.Add(new Line
             {
                 X1 = 40, X2 = 40 + w, Y1 = y, Y2 = y,
-                Stroke = Brushes.DimGray, Opacity = .5
+                Stroke = grid
             });
             Label((max*i/4).ToString(), 2, y-8);
         }
@@ -168,7 +174,7 @@ public partial class EndlessGraph : UserControl
 
         Polyline StartLine()
         {
-            var segment = new Polyline { Stroke = Brushes.MediumAquamarine, StrokeThickness = 2 };
+            var segment = new Polyline { Stroke = ink, StrokeThickness = 2 };
             Plot.Children.Add(segment);
             return segment;
         }
@@ -189,8 +195,8 @@ public partial class EndlessGraph : UserControl
             {
                 Width = 6,
                 Height = 6,
-                Fill = Brushes.MediumAquamarine,
-                ToolTip = $"{time}    목숨 {p.Lives}    {clears}"
+                Fill = ink,
+                ToolTip = $"{time}\n목숨 {p.Lives}, {clears}"
             };
             Canvas.SetLeft(dot, x - 3);
             Canvas.SetTop(dot, y - 3);

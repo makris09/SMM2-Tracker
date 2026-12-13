@@ -22,16 +22,23 @@ public partial class MainWindow
     private EndlessGraph? _graph;
     private void Navigate(FrameworkElement page, Button button)
     {
-        CourseActionStatus.Text = "";
+        // Leaving settings saves them. Keep a message only when a value could not be saved.
+        CourseActionStatus.Text = SettingsHost.IsVisible ? SaveChangedOptions() ?? "" : "";
         foreach (var item in new FrameworkElement[] { GamePanel, HistoryHost, GraphHost, SettingsHost, EditorHost })
             item.Visibility = item == page ? Visibility.Visible : Visibility.Collapsed;
         UpdateNavigation();
         foreach (var item in new[] { GameButton, HistoryButton, GraphButton, UrlsButton, SettingsButton })
         {
             if (item == button)
-                item.SetResourceReference(BackgroundProperty, "NavSelectedBrush");
+            {
+                item.SetResourceReference(BackgroundProperty, "SelectedBrush");
+                item.SetResourceReference(ForegroundProperty, "AccentBrush");
+            }
             else
+            {
                 item.ClearValue(BackgroundProperty);
+                item.ClearValue(ForegroundProperty);
+            }
         }
     }
 
@@ -48,10 +55,11 @@ public partial class MainWindow
             var state = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
             var layout = CourseLayoutWindow.LayoutPreset.FromSnapshot(state);
             var current = CourseLayoutWindow.LayoutPreset.FindName(presets, layout.Signature());
+            _appliedPreset = current;
             QuickPresets.ItemsSource = presets.Keys.ToList();
             QuickPresets.SelectedItem = current;
-            PresetInfo.Text = presets.Count == 0 ? "저장한 배치가 없습니다." :
-                current == null ? "사용자 지정 배치" : "사용 중인 배치  " + current;
+            PresetInfo.Text = presets.Count == 0 ? "배치 편집에서 자주 쓰는 배치를 프리셋으로 저장할 수 있습니다." :
+                current == null ? "지금 방송에는 프리셋으로 저장하지 않은 배치가 나갑니다." : "";
         }
         catch (Exception ex)
         {
@@ -66,8 +74,10 @@ public partial class MainWindow
 
     private void PresetSelected(object sender, RoutedEventArgs e)
     {
-        if (ApplyQuickPreset != null) ApplyQuickPreset.IsEnabled = QuickPresets.SelectedItem is string;
+        if (ApplyQuickPreset != null)
+            ApplyQuickPreset.IsEnabled = QuickPresets.SelectedItem is string name && name != _appliedPreset;
     }
+    private string? _appliedPreset;
     private void ApplyQuickPreset_Click(object sender, RoutedEventArgs e)
     {
         if (QuickPresets.SelectedItem is not string name) return;
@@ -80,7 +90,8 @@ public partial class MainWindow
             EditorHost.Content = null;
             _courseLayoutWindow = null;
             RenderCourseState();
-            PresetInfo.Text = "사용 중인 배치  " + name;
+            RefreshQuickPresets();
+            PresetInfo.Text = $"‘{name}’ 배치를 방송에 적용했습니다.";
         }
         catch (Exception ex) { PresetInfo.Text = "적용하지 못했습니다. " + ex.Message; }
     }
@@ -108,7 +119,7 @@ public partial class MainWindow
                 EditorHost.Content = null;
                 _courseLayoutWindow = null;
                 ShowCourseWindow(true);
-                CourseActionStatus.Text = "배치를 저장했습니다. OBS에 자동으로 반영됩니다.";
+                CourseActionStatus.Text = "배치를 방송에 적용했습니다.";
             };
             EditorHost.Content = _courseLayoutWindow;
         }
@@ -132,6 +143,7 @@ public partial class MainWindow
         CourseCaptureIntervalInput.Text = (settings.CaptureIntervalMs / 1000.0).ToString();
         InitializeCourseAnimationSettings();
         RefreshQuickPresets();
+        WatchOptions();
         _courseUiTimer.Tick += (_, _) => RenderCourseState();
         _courseUiTimer.Start();
         Closing += async (_, args) =>
@@ -139,6 +151,8 @@ public partial class MainWindow
             if (_courseCloseReady) return;
             args.Cancel = true;
             if (!isolated && _courseLayoutWindow?.MayClose() == false) return;
+            SaveChangedOptions();
+            _history?.KeepMemo();
             _courseUiTimer.Stop();
             try
             {
@@ -165,24 +179,46 @@ public partial class MainWindow
         OpenEditorButton.Visibility = CourseUrlsPanel.Visibility;
         OpenEditorButton.Content = _courseLayoutWindow == null ? "배치 편집" : "배치 편집 계속";
         if (urls) RenderCourseState();
-        SaveSettingsButton.Visibility = CourseSettingsPanel.Visibility;
         Navigate(SettingsHost, urls ? UrlsButton : SettingsButton);
         SettingsScroll.ScrollToTop();
     }
     private void CourseSettings_Click(object sender, RoutedEventArgs e) => ShowCourseWindow(false);
     private void CourseUrls_Click(object sender, RoutedEventArgs e) => ShowCourseWindow(true);
-    private void CourseSaveSettings_Click(object sender, RoutedEventArgs e)
+    private CourseConnectionSettings? _storedOptions;
+
+    // Settings save as soon as a field is left. A running capture keeps the options it started with.
+    private void WatchOptions()
+    {
+        try { _storedOptions = CourseOptions(); }
+        catch (ArgumentException) { }
+        CourseSettingsPanel.AddHandler(LostKeyboardFocusEvent,
+            new System.Windows.Input.KeyboardFocusChangedEventHandler((_, _) => ReportOptions()));
+        DetectShortFadesInput.Click += (_, _) => ReportOptions();
+        CourseSourceInput.DropDownClosed += (_, _) => ReportOptions();
+        CourseCaptureIntervalInput.DropDownClosed += (_, _) => ReportOptions();
+    }
+
+    private void ReportOptions()
+    {
+        var before = _storedOptions;
+        var error = SaveChangedOptions();
+        if (error != null) CourseActionStatus.Text = error;
+        else if (before != _storedOptions)
+            CourseActionStatus.Text = CaptureLabel.Text == "캡처 중지"
+                ? "설정을 저장했습니다. 다음 캡처부터 적용됩니다." : "설정을 저장했습니다.";
+    }
+
+    private string? SaveChangedOptions()
     {
         try
         {
-            SaveCourseOptions(CourseOptions());
-            CourseActionStatus.Text = RememberObsPassword.IsChecked == true
-                ? "설정을 저장했습니다. 암호는 OBS 인증 후 저장합니다."
-                : "설정을 저장했습니다. 다음에 캡처를 시작할 때 적용됩니다.";
+            var options = CourseOptions();
+            if (options != _storedOptions) SaveCourseOptions(options);
+            return null;
         }
         catch (Exception ex)
         {
-            CourseActionStatus.Text = "설정을 저장하지 못했습니다. " + ex.Message;
+            return "설정을 저장하지 못했습니다. " + ex.Message;
         }
     }
 
@@ -232,13 +268,13 @@ public partial class MainWindow
             { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             row.Children.Add(new TextBlock
             { Text = label, Width = 116, VerticalAlignment = VerticalAlignment.Center });
-            var input = new ComboBox { Width = 268 };
+            var input = new ComboBox { Width = 200 };
             System.Windows.Automation.AutomationProperties.SetName(input, label + " 효과");
             var saved = directions.TryGetProperty(key, out var value) ? value.GetString() : "left";
-            foreach (var (direction, caption) in new[] { ("left", "왼쪽에서 등장 / 왼쪽으로 퇴장"),
-                ("right", "오른쪽에서 등장 / 오른쪽으로 퇴장"),
-                ("up", "위쪽에서 등장 / 위쪽으로 퇴장"),
-                ("down", "아래쪽에서 등장 / 아래쪽으로 퇴장"),
+            foreach (var (direction, caption) in new[] { ("left", "왼쪽"),
+                ("right", "오른쪽"),
+                ("up", "위쪽"),
+                ("down", "아래쪽"),
                 ("fade", "서서히 나타나고 사라지기"), ("none", "효과 없음") })
             {
                 var item = new ComboBoxItem { Tag = direction, Content = caption };
@@ -259,7 +295,7 @@ public partial class MainWindow
                 }
             };
             row.Children.Add(input);
-            var play = new Button { Content = "미리보기", Margin = new Thickness(10, 0, 8, 0) };
+            var play = new Button { Content = "미리보기", Margin = new Thickness(8, 0, 8, 0), MinHeight = 34 };
             System.Windows.Automation.AutomationProperties.SetName(play, label + " 효과 미리보기");
             var sample = new TextBlock
             {
@@ -271,16 +307,16 @@ public partial class MainWindow
                     "course-title" => "구름 위의 산책",
                     _ => "하늘별"
                 },
-                FontWeight = FontWeights.Bold, Opacity = .6,
+                FontWeight = FontWeights.SemiBold, Opacity = .6,
                 VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
             };
             play.Click += (_, _) => PreviewEffect(sample, (string)((ComboBoxItem)input.SelectedItem).Tag);
             row.Children.Add(play);
             var preview = new Border
             {
-                Width = 132, CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = sample
+                Width = 132, CornerRadius = new CornerRadius(4), ClipToBounds = true, Child = sample
             };
-            preview.SetResourceReference(BackgroundProperty, "PageBrush");
+            preview.SetResourceReference(BackgroundProperty, "RailBrush");
             row.Children.Add(preview);
             CourseAnimationRows.Children.Add(row);
         }
@@ -336,6 +372,7 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.GetDirectoryName(CourseOptionsPath)!);
         File.WriteAllText(CourseOptionsPath + ".tmp", JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(CourseOptionsPath + ".tmp", CourseOptionsPath, true);
+        _storedOptions = settings;
     }
     private async void CourseConnect_Click(object sender, RoutedEventArgs e)
     {
@@ -377,6 +414,7 @@ public partial class MainWindow
     private bool _captureChanging;
     private bool _stoppingCapture;
     private readonly System.Collections.ObjectModel.ObservableCollection<RecentPlay> _recentPlays = [];
+    private sealed record EndlessChange(string At, string Lives, string Clears, string Source);
     private sealed record RecentPlay(string Id, string Title, string Code, int Attempt, string DurationText, int Deaths, string Result);
 
     private void UpdateSidebarAction()
@@ -402,24 +440,20 @@ public partial class MainWindow
         CaptureIcon.Text = _captureChanging ? "\uE823" : "\uE768";
         UpdateSidebarAction();
         System.Windows.Automation.AutomationProperties.SetName(CourseCaptureButton, label);
-        CaptureStatus.Text = _captureChanging ? label + "…" : tracking ? "●  캡처 중" : "○  캡처 대기";
-        CaptureStatus.Foreground = tracking ? System.Windows.Media.Brushes.Aquamarine : System.Windows.Media.Brushes.LightSteelBlue;
+        CaptureStatus.Text = _captureChanging ? label + "…" : tracking ? "● 캡처 중" : "○ 캡처 대기";
+        CaptureStatus.SetResourceReference(TextBlock.ForegroundProperty, tracking ? "SuccessBrush" : "LabelBrush");
         SidebarSource.Text = tracking && _imageCapture ? "이미지 테스트" :
             obsConnected ? "OBS 연결됨" : "OBS 연결 대기";
         CompactCapture.Text = _captureChanging ? "처리 중" : tracking ? "●\n캡처 중" : "○\n대기";
         SidebarCaptureButton.SetResourceReference(ForegroundProperty, tracking ? "DangerBrush" : "AccentBrush");
-        SidebarCaptureButton.ToolTip = $"{label}  /  {SidebarSource.Text}";
+        SidebarCaptureButton.ToolTip = $"{label}, {SidebarSource.Text}";
         CourseCaptureButton.IsEnabled = !_captureChanging && !_loadingSources;
         LoadSourcesButton.IsEnabled = !tracking && CourseCaptureButton.IsEnabled;
         LoadSourcesButton.ToolTip = tracking ? "캡처를 중지한 뒤 소스 목록을 불러오세요." : null;
-        if (tracking)
-            CourseCaptureButton.Background = StopBrush;
-        else
-            CourseCaptureButton.SetResourceReference(BackgroundProperty, "PrimaryBrush");
+        // Starting is the one thing to do before a broadcast. Stopping stays quiet while playing.
+        CourseCaptureButton.SetResourceReference(BackgroundProperty, tracking ? "ControlBrush" : "AccentBrush");
+        CourseCaptureButton.SetResourceReference(ForegroundProperty, tracking ? "DangerBrush" : "OnAccentBrush");
     }
-
-    private static readonly System.Windows.Media.Brush StopBrush =
-        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(164, 58, 79));
 
     private async void CourseCapture_Click(object sender, RoutedEventArgs e)
     {
@@ -520,12 +554,15 @@ public partial class MainWindow
         {
             Filter = "이미지|*.png;*.jpg;*.jpeg;*.bmp"
         };
-        if (dialog.ShowDialog() == true) CourseImageInput.Text = dialog.FileName;
+        if (dialog.ShowDialog() != true) return;
+        CourseImageInput.Text = dialog.FileName;
+        ReportOptions();
     }
 
     private void CourseClearImage_Click(object sender, RoutedEventArgs e)
     {
         CourseImageInput.Clear();
+        ReportOptions();
         CourseActionStatus.Text = "OBS 영상 소스를 사용합니다.";
     }
 
@@ -571,12 +608,12 @@ public partial class MainWindow
         var livesText = lives.ValueKind == JsonValueKind.Null ? "미확인" : lives.GetInt32().ToString();
         var clearsText = data.GetProperty("EndlessClearsKnown").GetBoolean() ? data.GetProperty("EndlessClears").GetInt32().ToString() : "미확인";
         var pending = data.GetProperty("ClearOcrPending").GetBoolean();
-        var phase = endless ? "진행 중" : "대기 중";
+        var phase = endless ? "어마챌 진행 중" : "어마챌 대기 중";
         var source = data.GetProperty("EndlessClearsSource").GetString();
         var confirmed = clearsText == "미확인" ? "클리어 미확인" : $"{clearsText}클 ({source})";
-        CourseClearsStatus.Text = $"{phase}      목숨 {livesText}      {confirmed}";
+        CourseClearsStatus.Text = $"{phase}, 목숨 {livesText}, {confirmed}";
         if (endless && pending)
-            CourseClearsStatus.Text += "      다음 지도를 기다리는 중입니다.";
+            CourseClearsStatus.Text += ". 다음 지도를 기다리는 중입니다.";
         OverlayFontLabel.Text = data.GetProperty("OverlayFont").GetString();
         OverlayResolution.Text = $"{data.GetProperty("OverlayWidth")} × {data.GetProperty("OverlayHeight")} px";
         var course = data.GetProperty("Course");
@@ -584,30 +621,33 @@ public partial class MainWindow
         CourseLiveTitle.Text = active ? course.GetProperty("Title").GetString() : "맵 시작 대기";
         if (string.IsNullOrWhiteSpace(CourseLiveTitle.Text)) CourseLiveTitle.Text = "제목 미확인";
         CourseLiveTitle.ToolTip = CourseLiveTitle.Text;
-        var clearsLabel = clearsText == "미확인" ? "클리어 미확인" : clearsText + "클";
         CourseMode.Text = endless ? "어마챌" : active ? course.GetProperty("Mode").GetString() : "";
-        ModeChip.Visibility = string.IsNullOrEmpty(CourseMode.Text) ? Visibility.Collapsed : Visibility.Visible;
-        CourseLives.Text = $"목숨 {livesText}";
-        CourseClears.Text = clearsLabel;
-        LivesChip.Visibility = ClearsChip.Visibility = endless ? Visibility.Visible : Visibility.Collapsed;
+        CourseMode.Visibility = string.IsNullOrEmpty(CourseMode.Text) ? Visibility.Collapsed : Visibility.Visible;
+        CourseLives.Text = livesText;
+        CourseClears.Text = clearsText == "미확인" ? clearsText : clearsText + "클";
+        LivesStat.Visibility = ClearsStat.Visibility = endless ? Visibility.Visible : Visibility.Collapsed;
         RenderMapReview(_courseTracking.MapReview());
 
         var code = active ? course.GetProperty("Code").GetString() : null;
-        CourseCode.Text = string.IsNullOrWhiteSpace(code) ? "맵 코드  —" : code;
+        CourseCode.Text = !active ? "" : string.IsNullOrWhiteSpace(code) ? "맵 코드 미확인" : code;
         CopyCodeButton.Visibility = string.IsNullOrWhiteSpace(code) ? Visibility.Collapsed : Visibility.Visible;
         var creator = active ? course.GetProperty("Creator").GetString() : null;
-        CourseCreator.Text = "제작자   " + (string.IsNullOrWhiteSpace(creator) ? "—" : creator);
+        CourseCreator.Text = !active ? "맵 시작 화면이 나오면 코드와 기록이 표시됩니다." :
+            "제작자 " + (string.IsNullOrWhiteSpace(creator) ? "미확인" : creator);
+        CourseCreator.Margin = new Thickness(active || endless ? 16 : 0, 0, 0, 0);
         CourseCreator.ToolTip = creator;
-        CourseTime.Text = active ? CourseRun.FormatPlayTime(course.GetProperty("ElapsedSeconds").GetDouble()) : "—";
-        CourseAttempt.Text = active ? $"{course.GetProperty("Attempt").GetInt32()}회차" : "—";
-        CourseDeaths.Text = active ? $"{course.GetProperty("Deaths").GetInt32()}회" : "—";
+        CourseTime.Text = active ? CourseRun.FormatPlayTime(course.GetProperty("ElapsedSeconds").GetDouble()) : "00:00:00";
+        CourseAttempt.Text = active ? course.GetProperty("Attempt").GetInt32().ToString() : "";
+        CourseDeaths.Text = active ? course.GetProperty("Deaths").GetInt32().ToString() : "0";
+        MainStats.Opacity = active ? 1 : .4;
+        AttemptStat.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         var detected = DescribeSignal(data.GetProperty("Detected").GetString());
         var interval = data.GetProperty("IntervalMs").GetInt32() / 1000.0;
         var signal = detected is "" or "플레이 중" ? "" : "\n" + detected;
         CourseLiveHealth.Text = tracking
-            ? $"{data.GetProperty("Source").GetString()}   {interval:0.###}초 간격{signal}\n{data.GetProperty("Error").GetString()}".TrimEnd()
+            ? $"{data.GetProperty("Source").GetString()}, {interval:0.###}초 간격{signal}\n{data.GetProperty("Error").GetString()}".TrimEnd()
             : CourseImageInput.Text.Trim().Length > 0 ? "이미지 테스트 모드입니다. 방송 전에 설정에서 OBS 소스로 전환하세요."
-            : CourseSourceInput.Text.Trim().Length > 0 ? $"선택한 소스  {CourseSourceInput.Text}"
+            : CourseSourceInput.Text.Trim().Length > 0 ? $"소스: {CourseSourceInput.Text}"
             : "설정에서 OBS 게임 화면 소스를 선택하세요.";
         var livesNotice = data.GetProperty("ClearOcrError").GetString();
         if (tracking && endless && !string.IsNullOrEmpty(livesNotice))
@@ -618,8 +658,8 @@ public partial class MainWindow
         var captureError = data.GetProperty("Error").GetString();
         if (!tracking && !_captureChanging && !string.IsNullOrWhiteSpace(captureError))
         {
-            CaptureStatus.Text = "⚠  캡처 오류";
-            CaptureStatus.Foreground = System.Windows.Media.Brushes.LightSalmon;
+            CaptureStatus.Text = "⚠ 캡처 오류";
+            CaptureStatus.SetResourceReference(TextBlock.ForegroundProperty, "WarningBrush");
             CompactCapture.Text = "오류";
             SidebarCaptureButton.ToolTip = captureError + "\n캡처 다시 시작";
             CourseLiveHealth.Text = captureError;
@@ -627,15 +667,15 @@ public partial class MainWindow
         var tableHeight = CourseHistoryList.ActualHeight - CourseHistoryList.ColumnHeaderHeight;
         int visibleRows = Math.Max(0, (int)(tableHeight / CourseHistoryList.RowHeight));
         string? currentId = active ? course.GetProperty("Id").GetString() : null;
-        var recent = data.GetProperty("RecentRuns").EnumerateArray().Take(visibleRows).Select(row =>
+        var recent = data.GetProperty("RecentRuns").EnumerateArray()
+            // The scoreboard already shows the current map.
+            .Where(row => row.GetProperty("Id").GetString() != currentId).Take(visibleRows).Select(row =>
         {
             var id = row.GetProperty("Id").GetString()!;
             var title = row.GetProperty("Title").GetString();
             var status = row.GetProperty("EndReason").GetString();
             if (row.GetProperty("ClearedAt").ValueKind != JsonValueKind.Null)
                 status = "클리어";
-            else if (id == currentId)
-                status = tracking ? "플레이 중" : "일시 중지";
             else
                 status = CourseRun.ResultLabel(status);
 
@@ -658,10 +698,9 @@ public partial class MainWindow
             var lives = x.GetProperty("Lives").ToString();
             var clears = x.GetProperty("Clears").ToString();
             var source = x.GetProperty("Source").GetString();
-            return $"{at:MM/dd HH:mm:ss}     목숨 {(lives == "" ? "—" : lives)}" +
-                $"     클리어 {(clears == "" ? "—" : clears)}     {source}";
+            return new EndlessChange($"{at:MM/dd HH:mm:ss}", lives == "" ? "—" : lives, clears == "" ? "—" : clears, source ?? "");
         }).ToList();
-        if (CourseEndlessHistoryList.ItemsSource is not List<string> previous || !previous.SequenceEqual(changes))
+        if (CourseEndlessHistoryList.ItemsSource is not List<EndlessChange> previous || !previous.SequenceEqual(changes))
             CourseEndlessHistoryList.ItemsSource = changes;
     }
 

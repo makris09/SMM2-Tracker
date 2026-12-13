@@ -135,7 +135,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
             var value = Sample(kind.Key);
             var badge = new TextBlock
             {
-                Foreground = (System.Windows.Media.Brush)FindResource("AccentBrush"),
+                Foreground = (System.Windows.Media.Brush)FindResource("LabelBrush"),
                 TextAlignment = TextAlignment.Right,
                 Margin = new Thickness(3, 0, 0, 0)
             };
@@ -145,7 +145,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
             header.Children.Add(badge);
             header.Children.Add(new TextBlock
             {
-                Text = kind.Name, FontSize = kind.Key == "course-clears" ? 12 : 13,
+                Text = kind.Name,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
             var content = new StackPanel();
@@ -192,10 +192,9 @@ internal sealed partial class CourseLayoutWindow : UserControl
             var count = Elements.Count(item => item.Kind == key);
             badge.Text = count > 0 ? count.ToString() : "+";
             System.Windows.Automation.AutomationProperties.SetHelpText(badge, $"배치한 요소 {count}개");
-            badge.Background = count > 0 ? (System.Windows.Media.Brush)FindResource("PageBrush") : null;
-            badge.Padding = count > 0 ? new Thickness(4, 0, 4, 0) : new Thickness(1, 0, 1, 0);
+            badge.Foreground = (System.Windows.Media.Brush)FindResource(count > 0 ? "TextBrush" : "LabelBrush");
             badge.ToolTip = count > 0 ? $"배치한 요소 {count}개" : "요소 추가";
-            badge.FontWeight = count > 0 ? FontWeights.Bold : FontWeights.Normal;
+            badge.FontWeight = count > 0 ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
 

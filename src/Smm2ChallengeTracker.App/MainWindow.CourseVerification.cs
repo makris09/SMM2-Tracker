@@ -72,7 +72,7 @@ public partial class MainWindow
         Check("dashboardRegions", Grid.GetColumnSpan(CourseCard) == 3 && Grid.GetRow(RecentPanel) == 2 && CourseHistoryList.Columns.Count == 5);
         Check("settingsAndUrlsHiddenFromTab", !CourseSettingsPanel.IsVisible && !CourseUrlsPanel.IsVisible);
         Check("captureAndHistoryNavigation", HistoryButton.IsVisible && CourseCaptureButton.IsVisible);
-        Check("onlyOneCaptureActionOnDashboard", !SidebarCaptureButton.IsVisible && SidebarDetails.IsVisible);
+        Check("onlyOneCaptureActionOnDashboard", !SidebarCaptureButton.IsVisible && !SidebarDetails.IsVisible);
         History_Click(this, new RoutedEventArgs());
         Check("historyInMainWindow", Window.GetWindow(_history) == this && _history!.Records.Columns.Count == 10);
         var fixturePath = Path.Combine(App.DataDirectory, "history-ui-fixture.json");
@@ -113,11 +113,16 @@ public partial class MainWindow
         Check("lastPageFive", history.Records.Items.Count == 5 && ((PlayHistoryWindow.Row)history.Records.Items[0]).Attempt == 5);
         history.Records.SelectedIndex = 0;
         Check("memoIdentifiesRun", history.MemoTarget.Text.Contains("맵 5") &&
-            history.MemoTarget.Text.Contains("5회차") && history.SaveMemo.IsEnabled);
+            history.MemoTarget.Text.Contains("5회차") && history.Memo.IsEnabled);
         history.Memo.Text = "저장 테스트";
-        history.SaveMemo_Click(this, new RoutedEventArgs());
-        Check("notePersistsOnOneRun", new Services.CourseTrackingService(fixturePath).ReadPlayHistory().Single(x => x.Note == "저장 테스트").Attempt == 5);
+        history.Records.SelectedIndex = 1;
+        bool NoteSaved(string note, int attempt) => new Services.CourseTrackingService(fixturePath)
+            .ReadPlayHistory().Single(run => run.Note == note).Attempt == attempt;
+        Check("notePersistsOnOneRun", NoteSaved("저장 테스트", 5) && history.Memo.Text == "" &&
+            ((PlayHistoryWindow.Row)history.Records.Items[0]).Note == "저장 테스트");
+        history.Memo.Text = "검색 전에 쓴 메모";
         history.Query.Text = "저장 테스트";
+        Check("searchKeepsUnsavedMemo", NoteSaved("검색 전에 쓴 메모", 4));
         Check("searchFindsNoteAndHidesHint", history.Records.Items.Count == 1 && !history.SearchHint.IsVisible);
         history.Query.Text = "클리어";
         Check("clearResultsAreSearchable", history.Records.Items.Count == 5 &&
@@ -177,8 +182,8 @@ public partial class MainWindow
         preview["Source"] = "캡처보드"; preview["Detected"] = "플레이 중";
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         Check("activeDashboardFields", CourseLiveTitle.Text == previewRun.Title && CourseCode.Text == previewRun.Code &&
-            CourseCreator.Text.Contains(previewRun.Creator) && CourseTime.Text == "00:12:34" && CourseAttempt.Text == "2회차" && CourseDeaths.Text == "3회" &&
-            CourseHistoryList.Items.Count == 2 && CaptureLabel.Text == "캡처 중지");
+            CourseCreator.Text.Contains(previewRun.Creator) && CourseTime.Text == "00:12:34" && CourseAttempt.Text == "2" && CourseDeaths.Text == "3" &&
+            CourseHistoryList.Items.Count == 1 && CaptureLabel.Text == "캡처 중지");
         Capture(this, "tracking-dashboard-active");
         Check("dashboardStopIconFilled", CaptureStopIcon.IsVisible && !CaptureIcon.IsVisible &&
             CaptureStopIcon.Fill == CourseCaptureButton.Foreground);
@@ -195,7 +200,7 @@ public partial class MainWindow
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         Check("localizedSignalAndMap", DescribeSignal("Playing") == "플레이 중" &&
             CourseLiveHealth.Text.Contains("초 간격") && !CourseLiveHealth.Text.Contains("Playing") &&
-            CourseMode.Text == "어마챌" && CourseLives.Text == "목숨 13" && CourseClears.Text == "508클");
+            CourseMode.Text == "어마챌" && CourseLives.Text == "13" && LivesStat.IsVisible && CourseClears.Text == "508클");
         var simulated = new Services.CourseTracker();
         var seen = DateTimeOffset.UtcNow;
         simulated.ObserveMap(new(seen, 508, Both: true), seen);
@@ -227,8 +232,18 @@ public partial class MainWindow
             AppName.ActualWidth > 0 && AppName.ActualWidth + 4 <= Brand.ActualWidth);
         Check("compactIconsKeepNamesAndCapture", Navigation.Width == 64 && CompactCapture.IsVisible &&
             !SidebarDetails.IsVisible && GameButton.ToolTip?.ToString() == "게임 정보" && SidebarCaptureButton.IsVisible);
-        Check("saveRemainsOnScreen", SaveSettingsButton.IsVisible &&
-            SaveSettingsButton.TranslatePoint(new Point(0, SaveSettingsButton.ActualHeight), this).Y < MinHeight);
+        var languages = CourseLanguagesInput.Text;
+        CourseLanguagesInput.Text = "eng";
+        Game_Click(this, new RoutedEventArgs());
+        Check("leavingSettingsSavesThem", JsonSerializer.Deserialize<Models.CourseConnectionSettings>(
+            File.ReadAllText(CourseOptionsPath))!.Languages == "eng" && CourseActionStatus.Text == "");
+        ShowCourseWindow(false);
+        CourseLanguagesInput.Text = languages;
+        CourseCaptureIntervalInput.Text = "0";
+        Game_Click(this, new RoutedEventArgs());
+        Check("unsavedSettingIsExplained", CourseActionStatus.Text.Contains("저장하지 못했습니다"));
+        ShowCourseWindow(false);
+        CourseCaptureIntervalInput.Text = "0.5";
         Game_Click(this, new RoutedEventArgs());
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
@@ -237,7 +252,7 @@ public partial class MainWindow
         Check("compactDashboardStopIconFilled", CaptureStopIcon.IsVisible && !CaptureIcon.IsVisible &&
             SidebarStopIcon.Visibility == Visibility.Collapsed);
         Check("compactDashboardOneAction", !SidebarCaptureButton.IsVisible &&
-            CourseCaptureButton.IsVisible && CompactCapture.Text.Contains("캡처 중"));
+            CourseCaptureButton.IsVisible && !CompactCapture.IsVisible);
         Check("compactTableFits", CourseHistoryList.Columns.Sum(column => column.ActualWidth) <= CourseHistoryList.ActualWidth + 1);
         Check("compactReviewFits", QuickApply.IsVisible &&
             QuickApply.TranslatePoint(new Point(QuickApply.ActualWidth, 0), CourseCard).X < CourseCard.ActualWidth);

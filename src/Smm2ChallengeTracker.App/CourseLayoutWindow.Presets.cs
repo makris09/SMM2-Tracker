@@ -136,18 +136,18 @@ internal sealed partial class CourseLayoutWindow
             {
                 var state = new TextBlock
                 {
-                    Text = applied ? "방송 적용" : "선택됨",
+                    Text = applied ? "방송 중" : "편집 중",
                     FontSize = 12,
                     Margin = new Thickness(6, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                state.SetResourceReference(ForegroundProperty, applied ? "SuccessBrush" : "AccentBrush");
+                state.SetResourceReference(ForegroundProperty, applied ? "SuccessBrush" : "LabelBrush");
                 DockPanel.SetDock(state, Dock.Right);
                 header.Children.Add(state);
             }
             header.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
             details.Children.Add(header);
-            details.Children.Add(ValueLabel($"{preset.Width} × {preset.Height}   요소 {preset.Elements.Count}개   {OverlayFonts.Resolve(preset.Font)}"));
+            details.Children.Add(ValueLabel($"{preset.Width} × {preset.Height}, 요소 {preset.Elements.Count}개, {OverlayFonts.Resolve(preset.Font)}"));
             var load = new Button
             {
                 Content = details, HorizontalContentAlignment = HorizontalAlignment.Stretch,
