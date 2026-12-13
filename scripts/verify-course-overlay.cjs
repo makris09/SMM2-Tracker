@@ -51,6 +51,22 @@ async function main() {
     assert.equal(h.nodes.demo.hidden, true);
     checks[key + ':liveWithoutObjectHasOwn'] = true;
   }
+  const longRun = await harness('course-time');
+  const longState = base();
+  longState.Course.ElapsedSeconds = 90061;
+  longRun.setData(longState);
+  await longRun.poll();
+  assert.equal(longRun.nodes.value.textContent, '25:01:01');
+  checks.elapsedTimeKeepsWholeDays = true;
+
+  const creator = await harness('course-creator');
+  const noName = base();
+  noName.Course.Creator = '';
+  creator.setData(noName);
+  await creator.poll();
+  assert.equal(creator.nodes.value.textContent, '제작자 미확인');
+  checks.unreadableCreatorHasConsistentLabel = true;
+
   const timer = await harness('course-time');
   timer.advance(1100);
   assert.equal(timer.nodes.value.textContent, '00:01:31');
@@ -106,6 +122,15 @@ async function main() {
   assert.equal(inactiveStatus.nodes.root.dataset.visible, 'true');
   assert.equal(inactiveStatus.nodes.value.textContent, '코스 나감');
   checks.statusRemainsVisibleAfterExit = true;
+  const title = await harness('course-title');
+  const unlabeled = base();
+  unlabeled.Course.Title = '';
+  unlabeled.Course.DisplayTitle = '';
+  title.setData(unlabeled);
+  await title.poll();
+  assert.equal(title.nodes.value.textContent, '제목 미확인');
+  checks.activeMapWithoutTextEngineIsNotWaitingForStart = true;
+
   const code = await harness('course-code'); const changed = base(); changed.Course.Code = 'DEF-456-HJK';
   code.setData(changed); await code.poll();
   assert.equal(code.nodes.value.textContent, 'DEF-456-HJK');
@@ -119,7 +144,18 @@ async function main() {
   const note = await harness('course-note'); assert.equal(note.nodes.root.hidden, true);
   const error = base(); error.ClearOcrError = '숫자 확인 필요';
   note.setData(error); await note.poll();
-  assert.equal(note.nodes.root.hidden, false); assert.equal(note.nodes.value.textContent, '숫자 확인 필요');
+  assert.equal(note.nodes.root.hidden, true);
+  assert.equal(note.nodes.value.textContent, '');
+  const confirmed = await harness('course-clears');
+  for (const value of [508, 508, 509, 510]) {
+    confirmed.setData({...error, EndlessClears:value, ClearOcrPending:true});
+    await confirmed.poll();
+    assert.equal(confirmed.nodes.value.textContent, value+'클');
+  }
+  checks.mapWarningsStayInManager = true;
+  const connectionError = base(); connectionError.Error = '연결 확인 필요';
+  note.setData(connectionError); await note.poll();
+  assert.equal(note.nodes.root.hidden, false); assert.equal(note.nodes.value.textContent, '연결 확인 필요');
   checks.noteOnlyAppearsWhenRelevant = true;
   const demo = await harness('course-time', '?demo=1');
   assert.equal(demo.count(), 0); assert.equal(demo.nodes.demo.hidden, false);

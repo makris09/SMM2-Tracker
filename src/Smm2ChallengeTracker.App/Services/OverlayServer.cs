@@ -11,9 +11,10 @@ namespace Smm2ChallengeTracker.App.Services;
 public sealed class OverlayServer : IDisposable
 {
     private const int MaxRequestBytes = 1024 * 1024;
-    private static readonly string OverlayFontBase64 = LoadOverlayFont();
-    private static readonly string CombinedPageHtml = LoadEmbeddedWebPage("course-combined.html")
-        .Replace("__METRIC_DOCUMENT__", JsonSerializer.Serialize(LoadCoursePage()));
+    private static readonly Lazy<ResponseData> Noto = new(() => Font("NotoSansKR-Bold.ttf", "font/ttf"));
+    private static readonly Lazy<ResponseData> Pretendard = new(() => Font("Pretendard-Bold.woff2", "font/woff2"));
+    private static readonly ResponseData CombinedPage = ResponseData.Html(
+        LoadEmbeddedWebPage("course-combined.html").Replace("__METRIC_DOCUMENT__", JsonSerializer.Serialize(LoadCoursePage())));
     private readonly Func<object> _courseStateProvider;
     private readonly JsonSerializerOptions _jsonOptions = new() { Converters = { new JsonStringEnumConverter() } };
     private TcpListener? _listener;
@@ -75,36 +76,36 @@ public sealed class OverlayServer : IDisposable
             try
             {
                 var request = await ReadRequestAsync(stream, cancellationToken);
-                if (request is null)
-                {
-                    await WriteResponseAsync(stream, 400, "{\"error\":\"bad request\"}", "application/json; charset=utf-8", cancellationToken);
-                    return;
-                }
-
-                var response = HandleRequest(request);
-                await WriteResponseAsync(stream, response.StatusCode, response.Body, response.ContentType, cancellationToken);
+                var response = request == null
+                    ? ResponseData.Json(400, "{\"error\":\"bad request\"}")
+                    : HandleRequest(request);
+                await WriteResponseAsync(stream, response, cancellationToken);
             }
             catch (Exception ex)
             {
                 var body = JsonSerializer.Serialize(new { error = ex.Message }, _jsonOptions);
-                await WriteResponseAsync(stream, 500, body, "application/json; charset=utf-8", cancellationToken);
+                await WriteResponseAsync(stream, ResponseData.Json(500, body), cancellationToken);
             }
         }
     }
 
-    private ResponseData HandleRequest(RequestData request)
+    // Only explicitly embedded assets can be served. No filesystem paths come from the request.
+    private ResponseData HandleRequest(RequestData request) => (request.Method, request.Path) switch
     {
-        if (request.Method == "GET" && request.Path == "/course-combined.html") return ResponseData.Html(CombinedPageHtml);
-        if (request.Method == "GET" && request.Path == "/api/course-state") return ResponseData.Json(200, JsonSerializer.Serialize(_courseStateProvider(), _jsonOptions));
-        return ResponseData.Json(404, "{\"error\":\"not found\"}");
-    }
+        ("GET", "/course-combined.html") => CombinedPage,
+        ("GET", "/fonts/NotoSansKR-Bold.ttf") => Noto.Value,
+        ("GET", "/fonts/Pretendard-Bold.woff2") => Pretendard.Value,
+        ("GET", "/api/course-state") => ResponseData.Json(200, JsonSerializer.Serialize(_courseStateProvider(), _jsonOptions)),
+        _ => ResponseData.Json(404, "{\"error\":\"not found\"}")
+    };
 
-    private static string LoadOverlayFont()
+    private static ResponseData Font(string asset, string type)
     {
-        using var font = typeof(OverlayServer).Assembly.GetManifestResourceStream("Smm2ChallengeTracker.App.Assets.NotoSansKR-Bold.ttf")
+        using var font = typeof(OverlayServer).Assembly.GetManifestResourceStream("Smm2ChallengeTracker.App.Assets." + asset)
             ?? throw new InvalidOperationException("오버레이 글꼴이 없습니다.");
-        using var bytes = new MemoryStream(); font.CopyTo(bytes);
-        return Convert.ToBase64String(bytes.ToArray());
+        using var bytes = new MemoryStream();
+        font.CopyTo(bytes);
+        return new ResponseData(200, bytes.ToArray(), type, "private, max-age=86400");
     }
 
     private static Stream OpenMarioSprite() =>
@@ -128,7 +129,7 @@ public sealed class OverlayServer : IDisposable
         using var stream = OpenMarioSprite();
         using var sprite = new MemoryStream();
         stream.CopyTo(sprite);
-        return LoadEmbeddedWebPage("course-overlay.html").Replace("__OVERLAY_FONT__", OverlayFontBase64)
+        return LoadEmbeddedWebPage("course-overlay.html")
             .Replace("__MARIO_DEATH__", Convert.ToBase64String(sprite.ToArray()));
     }
 
@@ -233,12 +234,10 @@ public sealed class OverlayServer : IDisposable
 
     private static async Task WriteResponseAsync(
         NetworkStream stream,
-        int statusCode,
-        string body,
-        string contentType,
+        ResponseData response,
         CancellationToken cancellationToken)
     {
-        var bodyBytes = Encoding.UTF8.GetBytes(body);
+        var statusCode = response.StatusCode;
         var statusText = statusCode switch
         {
             200 => "OK",
@@ -249,15 +248,15 @@ public sealed class OverlayServer : IDisposable
         };
         var header = string.Join("\r\n",
             $"HTTP/1.1 {statusCode} {statusText}",
-            $"Content-Type: {contentType}",
-            $"Content-Length: {bodyBytes.Length}",
-            "Cache-Control: no-store",
+            $"Content-Type: {response.ContentType}",
+            $"Content-Length: {response.Body.Length}",
+            $"Cache-Control: {response.CacheControl}",
             "Connection: close",
             "",
             "");
         var headerBytes = Encoding.ASCII.GetBytes(header);
         await stream.WriteAsync(headerBytes, cancellationToken);
-        await stream.WriteAsync(bodyBytes, cancellationToken);
+        await stream.WriteAsync(response.Body, cancellationToken);
     }
 
     public void Dispose()
@@ -267,10 +266,12 @@ public sealed class OverlayServer : IDisposable
     }
 
     private sealed record RequestData(string Method, string Path, string Body);
-    private sealed record ResponseData(int StatusCode, string Body, string ContentType)
+    private sealed record ResponseData(int StatusCode, byte[] Body, string ContentType, string CacheControl = "no-store")
     {
-        public static ResponseData Html(string body) => new(200, body, "text/html; charset=utf-8");
-        public static ResponseData Json(int statusCode, string body) => new(statusCode, body, "application/json; charset=utf-8");
-    }
+        public static ResponseData Html(string body) =>
+            new(200, Encoding.UTF8.GetBytes(body), "text/html; charset=utf-8");
 
+        public static ResponseData Json(int statusCode, string body) =>
+            new(statusCode, Encoding.UTF8.GetBytes(body), "application/json; charset=utf-8");
+    }
 }

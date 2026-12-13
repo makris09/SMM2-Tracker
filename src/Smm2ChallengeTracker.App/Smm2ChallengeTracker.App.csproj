@@ -15,9 +15,12 @@
     <EmbeddedResource Include="Web\course-combined.html" LogicalName="Smm2ChallengeTracker.App.Web.course-combined.html" />
     <EmbeddedResource Include="Assets\endless-map.jpeg" LogicalName="Smm2ChallengeTracker.App.Assets.endless-map.jpeg" />
     <EmbeddedResource Include="Assets\*.png" LogicalName="Smm2ChallengeTracker.App.Assets.%(Filename)%(Extension)" />
+    <Resource Include="Assets\Pretendard-*.ttf" />
     <EmbeddedResource Include="Assets\NotoSansKR-Bold.ttf" LogicalName="Smm2ChallengeTracker.App.Assets.NotoSansKR-Bold.ttf" />
     <Resource Include="Assets\NotoSansKR-Bold.ttf" />
     <Content Include="Assets\NotoSansKR-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets\Pretendard-Bold.woff2" LogicalName="Smm2ChallengeTracker.App.Assets.Pretendard-Bold.woff2" />
+    <Content Include="Assets\Pretendard-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Ocr\worker.py" Link="ocr\worker.py" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

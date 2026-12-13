@@ -25,11 +25,22 @@ foreach ($name in @('runtime-smoke.json','runtime-launch.json')) {
     if ($name -eq 'runtime-launch.json' -and (-not $result.responding -or $result.exitCode -ne 0)) { throw 'Published launch failed.' }
 }
 $runtime = Join-Path $projectRoot 'runtime'
-New-Item -ItemType Directory -Path (Join-Path $runtime 'ocr') -Force | Out-Null
+foreach ($folder in 'ocr', 'Assets', 'data') {
+    New-Item -ItemType Directory -Path (Join-Path $runtime $folder) -Force | Out-Null
+}
 $before = @(Get-ChildItem (Join-Path $runtime 'data') -Recurse -File | Get-FileHash | Select-Object Path,Hash)
-$backup = Join-Path $projectRoot ('work/runtime-before-overlay-settings-20260926-' + (Get-Date -Format 'HHmmss'))
+$backup = Join-Path $projectRoot ('work/runtime-before-update-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 New-Item -ItemType Directory -Path $backup | Out-Null
-foreach ($name in @('Smm2ChallengeTracker.App.exe','Smm2ChallengeTracker.App.pdb','Assets/NotoSansKR-OFL.txt','ocr/worker.py','smm2-death-detector.dll','obs-smm2-deathcount-LICENSE.txt')) {
+$files = @(
+    'Smm2ChallengeTracker.App.exe'
+    'Smm2ChallengeTracker.App.pdb'
+    'Assets/NotoSansKR-OFL.txt'
+    'Assets/Pretendard-OFL.txt'
+    'ocr/worker.py'
+    'smm2-death-detector.dll'
+    'obs-smm2-deathcount-LICENSE.txt'
+)
+foreach ($name in $files) {
     $installedName = if ($name -eq 'Smm2ChallengeTracker.App.exe') { 'SMM2 Tracker.exe' } else { $name }
     $destination = Join-Path $runtime $installedName
     $staged = Join-Path $runtime ($name + '.new')

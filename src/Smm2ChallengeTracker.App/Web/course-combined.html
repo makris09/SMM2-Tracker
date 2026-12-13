@@ -16,7 +16,9 @@ function singleLine(item){return item.Kind==='course-code'||item.Kind==='course-
 function place(frame,item){
  const width=Math.min(canvasWidth,item.AutoSize&&Number(frame.dataset.measuredWidth)||item.Width),height=Math.min(canvasHeight,item.AutoSize&&Number(frame.dataset.measuredHeight)||item.Height);
  // Reserve the full box at canvas edges so counters and codes remain visible.
- const left=Math.max(0,Math.min(item.X,canvasWidth-(singleLine(item)?width:16)));
+ const x=item.AlignRight ? item.X+item.Width-width : item.X;
+ const reserve=singleLine(item)||item.AlignRight ? width : 16;
+ const left=Math.max(0, Math.min(x,canvasWidth-reserve));
  const top=Math.max(0,Math.min(item.Y,canvasHeight-16));
  Object.assign(frame.style,{left:left+'px',top:top+'px',width:Math.min(width,canvasWidth-left)+'px',height:Math.min(height,canvasHeight-top)+'px'});
 }
@@ -38,7 +40,11 @@ function renderLayout(data){
   if(!item||typeof item.Id!=='string'||!kinds.includes(item.Kind)||seen.has(item.Id))continue;
   if(![item.X,item.Y,item.Width,item.Height,item.FontPoints].every(Number.isFinite))continue;
   seen.add(item.Id);let frame=frames.get(item.Id);
-  const options=new URLSearchParams({kind:item.Kind,embedded:'1',pt:item.FontPoints,center:item.Center?'1':'0',auto:item.AutoSize?'1':'0',maxw:singleLine(item)?canvasWidth:Math.max(16,canvasWidth-Math.max(0,item.X))}).toString();
+  const options=new URLSearchParams({
+   kind:item.Kind, embedded:'1', pt:item.FontPoints,
+   center:item.Center?'1':'0', right:item.AlignRight?'1':'0', auto:item.AutoSize?'1':'0',
+   maxw:singleLine(item)||item.AlignRight ? canvasWidth : Math.max(16,canvasWidth-Math.max(0,item.X))
+  }).toString();
   if(!frame){frame=document.createElement('iframe');frame.title=item.Kind;frame.dataset.id=item.Id;frame.onload=()=>send(frame);frames.set(item.Id,frame);stage.appendChild(frame)}
   if(frame.dataset.options!==options){
    delete frame.dataset.measuredWidth;delete frame.dataset.measuredHeight;
@@ -46,7 +52,7 @@ function renderLayout(data){
    frame.srcdoc=metricDocument.replace('__FRAME_OPTIONS__',options);
   }
   place(frame,item);
-  // DOM order is layer order. Moving an existing frame would reload it in some OBS versions.
+  // Saved order is back to front. Use z-index so a layer change keeps the existing frames alive.
   frame.style.zIndex=String(seen.size);send(frame);
  }
  for(const [id,frame] of frames)if(!seen.has(id)){frame.remove();frames.delete(id)}

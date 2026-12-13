@@ -6,7 +6,16 @@ const root=path.resolve(__dirname,'..');
 const reportDir=path.resolve(process.argv[2]);
 fs.mkdirSync(reportDir,{recursive:true});
 const html=fs.readFileSync(path.join(root,'src/Smm2ChallengeTracker.App/Web/course-overlay.html'),'utf8')
- .replace('__OVERLAY_FONT__',fs.readFileSync(path.join(root,'src/Smm2ChallengeTracker.App/Assets/NotoSansKR-Bold.ttf')).toString('base64'));
+ .replace('/fonts/NotoSansKR-Bold.ttf','data:font/ttf;base64,'+
+  fs.readFileSync(path.join(root,'src/Smm2ChallengeTracker.App/Assets/NotoSansKR-Bold.ttf')).toString('base64'))
+ .replace('__MARIO_DEATH__',fs.readFileSync(path.join(root,'src/Smm2ChallengeTracker.App/Assets/mario-death-cutout.png')).toString('base64'));
+// Wait for the rendered value even on a busy streaming PC.
+async function waitForOpacity(page, target) {
+  await page.waitForFunction(expected => {
+    const opacity=Number(getComputedStyle(document.getElementById('root')).opacity);
+    return opacity===expected;
+  }, target, {timeout:3000});
+}
 const state=direction=>({Tracking:true,IsRunning:true,IsCourseActive:true,Pending:false,IsEndless:false,
  ServerTime:new Date().toISOString(),LastFrameAt:new Date().toISOString(),OverlayDirections:{'course-title':direction},
  Course:{Title:'지금 플레이하는 맵',Code:'ABC-123-XYZ',Creator:'maker',ElapsedSeconds:12,Deaths:3}});
@@ -26,8 +35,7 @@ const state=direction=>({Tracking:true,IsRunning:true,IsCourseActive:true,Pendin
    const matrix=entering.matrix.match(/matrix\(([^)]+)\)/)[1].split(',').map(Number);
    assert.ok(entering.opacity<1);
    assert.ok(direction==='left'?matrix[4]<0:direction==='right'?matrix[4]>0:direction==='up'?matrix[5]<0:matrix[5]>0,JSON.stringify({direction,entering}));
-   await page.waitForTimeout(520);
-   assert.equal(await page.locator('#root').evaluate(el=>Number(getComputedStyle(el).opacity)),1);
+   await waitForOpacity(page,1);
    if(direction==='right')await page.screenshot({path:path.join(reportDir,'overlay-visible.png'),omitBackground:true});
    await page.evaluate(data=>render({...data,IsCourseActive:false,IsRunning:false}),state(direction));
    await page.waitForTimeout(120);
@@ -35,10 +43,9 @@ const state=direction=>({Tracking:true,IsRunning:true,IsCourseActive:true,Pendin
    assert.ok(leaving.opacity>0&&leaving.opacity<1);
    assert.ok(leaving.text.includes('지금 플레이하는 맵'));
    if(direction==='right')await page.screenshot({path:path.join(reportDir,'overlay-leaving.png'),omitBackground:true});
-   await page.waitForTimeout(400);
-   assert.equal(await page.locator('#root').evaluate(el=>Number(getComputedStyle(el).opacity)),0);
-   await page.evaluate(data=>render(data),state(direction));await page.waitForTimeout(520);
-   assert.equal(await page.locator('#root').evaluate(el=>Number(getComputedStyle(el).opacity)),1);
+   await waitForOpacity(page,0);
+   await page.evaluate(data=>render(data),state(direction));
+   await waitForOpacity(page,1);
    checks[direction+'EntryExitReentry']=true;await page.close();
   }
   const page=await browser.newPage({viewport:{width:800,height:400}});
@@ -49,10 +56,15 @@ const state=direction=>({Tracking:true,IsRunning:true,IsCourseActive:true,Pendin
   const sample={...state('left'),OverlayDirections:{'course-deaths':'none'}};
   await page.evaluate(data=>render(data),sample);
   const measured=await page.locator('#root').evaluate(el=>({w:el.scrollWidth,h:el.scrollHeight,font:parseFloat(getComputedStyle(document.getElementById('value')).fontSize),opacity:getComputedStyle(el).opacity}));
-  assert.ok(measured.w<=800&&measured.h<=400&&measured.font>150,JSON.stringify(measured));
+  // The overlay uses a fixed 64px default to keep the counter anchored.
+  assert.ok(measured.w>0&&measured.w<=800&&measured.h>0&&measured.h<=400,JSON.stringify(measured));
+  assert.equal(measured.font,64);
+  await page.evaluate(data=>render({...data,Course:{...data.Course,Deaths:1000}}),sample);
+  const wider=await page.locator('#root').evaluate(el=>({w:el.scrollWidth,h:el.scrollHeight,font:parseFloat(getComputedStyle(document.getElementById('value')).fontSize)}));
+  assert.deepEqual(wider,{w:measured.w,h:measured.h,font:measured.font});
   assert.equal(measured.opacity,'1');
   await page.screenshot({path:path.join(reportDir,'auto-size-deaths.png'),omitBackground:true});
-  checks.autoSizeFits800x400=true;
+  checks.fixedCounterFits800x400=true;
   await page.evaluate(data=>render({...data,Pending:true}),sample);
   assert.equal(await page.locator('#root').getAttribute('data-visible'),'true');
   checks.sameCourseOcrDoesNotHide=true;
@@ -63,7 +75,8 @@ const state=direction=>({Tracking:true,IsRunning:true,IsCourseActive:true,Pendin
   assert.equal(await page.locator('#root').evaluate(el=>getComputedStyle(el).opacity),'0');
   checks.noEffectHidesImmediately=true;
   sample.OverlayDirections['course-deaths']='fade';
-  await page.evaluate(data=>render(data),sample);await page.waitForTimeout(520);
+  await page.evaluate(data=>render(data),sample);
+  await waitForOpacity(page,1);
   await page.evaluate(data=>render({...data,IsCourseActive:false}),sample);await page.waitForTimeout(150);
   const fade=await page.locator('#root').evaluate(el=>({opacity:Number(getComputedStyle(el).opacity),transform:getComputedStyle(el).transform}));
   assert.ok(fade.opacity>0&&fade.opacity<1);assert.equal(fade.transform,'matrix(1, 0, 0, 1, 0, 0)');
