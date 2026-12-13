@@ -1,6 +1,20 @@
 namespace Smm2ChallengeTracker.App.Models;
 
-public enum CourseSignal { Unknown, Playing, Start, Restart, Exit, Clear, EndlessMap, Death, MainMenu, EndlessLobby, Suspend, PauseMenu, Fade, HudRestart }
+internal static class OverlayFonts
+{
+    public const string NotoSansKR = "Noto Sans KR";
+    public const string Pretendard = "Pretendard";
+
+    // Old layouts and presets have no font property.
+    public static string Resolve(string? name) => name == Pretendard ? Pretendard : NotoSansKR;
+}
+
+public enum CourseSignal
+{
+    Unknown, Playing, Start, Restart, Exit, Clear, EndlessMap, Death,
+    MainMenu, EndlessLobby, Suspend, PauseMenu, Fade, HudRestart, PlayAgain
+}
+
 public sealed record CourseInfo(string Code, string Title, string Creator, string Mode, int? Lives);
 public sealed class CourseRun
 {
@@ -19,15 +33,40 @@ public sealed class CourseRun
     public DateTimeOffset? ClearedAt { get; set; }
     public DateTimeOffset? EndedAt { get; set; }
     public string EndReason { get; set; } = "";
+
+    // Older histories use "코스" for the same events.
+    internal static string ResultLabel(string? reason) => reason switch
+    {
+        "어마챌 중단" => "중단",
+        "다른 코스 시작" or "어마챌 코스 이동" or "다른 맵 시작" or "어마챌 맵 이동" => "맵 이동",
+        "코스 나감" or "맵 나감" => "나감",
+        "맵 미확인으로 클리어 집계 제외" => "미확인",
+        _ => "미완료"
+    };
+
     public DateTimeOffset StartedAt { get; set; }
     internal CourseRun Copy() => (CourseRun)MemberwiseClone();
-    public string DisplayTitle => Attempt <= 1 ? Title : $"{Title} ({Attempt}회차)";
+    public string DisplayTitle => Attempt <= 1 || string.IsNullOrWhiteSpace(Title)
+        ? Title : $"{Title} ({Attempt}회차)";
+
+    internal static string FormatPlayTime(double seconds)
+    {
+        long total = (long)Math.Max(0, seconds);
+        return $"{total / 3600:00}:{total / 60 % 60:00}:{total % 60:00}";
+    }
+
+    internal void UpdateNames(string title, string creator)
+    {
+        if (!string.IsNullOrWhiteSpace(title)) Title = title.Trim();
+        if (!string.IsNullOrWhiteSpace(creator)) Creator = creator.Trim();
+    }
 }
 public sealed class CourseTrackingData
 {
     public Dictionary<string, string> OverlayDirections { get; set; } = new();
     public Dictionary<string, double> OverlayFontPoints { get; set; } = new();
     public List<CourseOverlayElement> OverlayLayout { get; set; } = [];
+    public string OverlayFont { get; set; } = OverlayFonts.NotoSansKR;
     public int OverlayWidth { get; set; } = 1920;
     public int OverlayHeight { get; set; } = 1080;
     public List<CourseRun> Runs { get; set; } = [];
@@ -36,6 +75,9 @@ public sealed class CourseTrackingData
     public int EndlessClears { get; set; }
     public string EndlessClearsSource { get; set; } = "초기값";
     public DateTimeOffset? EndlessClearsUpdatedAt { get; set; }
+    // Older saves may contain a pending +1 or a misread extra digit.
+    // Preserve the stored number while waiting for the first verified map.
+    public bool EndlessClearsConfirmed { get; set; }
     public bool ClearOcrPending { get; set; }
     public int? EndlessLives { get; set; }
     public string EndlessLivesSource { get; set; } = "미확인";
@@ -58,6 +100,7 @@ public sealed class CourseOverlayElement
     public double FontPoints { get; set; } = 64;
     public bool AutoSize { get; set; }
     public bool Center { get; set; }
+    public bool AlignRight { get; set; }
 }
 public sealed class CourseConnectionSettings
 {
@@ -67,4 +110,5 @@ public sealed class CourseConnectionSettings
     public string Languages { get; set; } = "jpn+kor+eng";
     public string ImagePath { get; set; } = "";
     public int CaptureIntervalMs { get; set; } = 500;
+    public bool DetectShortFades { get; set; }
 }

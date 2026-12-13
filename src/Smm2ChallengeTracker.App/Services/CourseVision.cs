@@ -134,6 +134,8 @@ public sealed partial class CourseVision
         if (clear >= .82) return new(CourseSignal.Clear, clear, false);
         var pause = Correlation(_pauseHeader, frame.Gray(.70, .035, .24, .08));
         if (pause >= .86) return new(CourseSignal.PauseMenu, pause, false);
+        var header = Correlation(_pauseLeft, frame.Gray(.707, .034, .103, .074, 96, 36));
+        if (header >= .90) return new(CourseSignal.PauseMenu, header, false);
         var gray = frame.Gray(0, 0, 1, 1, 80, 45);
         var mean = gray.Average(x => (double)x);
         var variance = gray.Average(x => Math.Pow(x - mean, 2));
@@ -214,69 +216,59 @@ public sealed partial class CourseVision
             : await OcrAsync(frame, settings, .208, .045, .125, .096, true, token, digits: true);
         return Regex.IsMatch(text, @"^\d{1,6}$") && int.TryParse(text, out var value) ? value : null;
     }
-    public async Task<CourseInfo> ReadCourseAsync(GameFrame frame, bool endless, CourseConnectionSettings settings, CancellationToken token)
+    // The code and fixed game digits work without a separate text engine.
+    // Preserve command names on PATH as well as absolute Tesseract paths.
+    internal static bool HasTextReader(CourseConnectionSettings settings) =>
+        PaddleReader.Installed || (!string.IsNullOrWhiteSpace(settings.TesseractPath) &&
+        (!Path.IsPathRooted(settings.TesseractPath) || File.Exists(settings.TesseractPath)));
+
+    public async Task<CourseInfo> ReadCourseAsync(GameFrame frame, bool endless,
+        CourseConnectionSettings settings, CancellationToken token, string? earlyCode = null)
     {
-        var original = await OcrAsync(frame, settings, .06, .235, .28, .06, true, token);
-        var enlarged = await OcrAsync(frame, settings, .06, .235, .28, .06, true, token, scale: 2);
-        var contrast = await OcrAsync(frame, settings, .055, .228, .29, .074, true, token,
-            enhanceText: true);
-        var code = ConfirmCode(original, enlarged, contrast);
-        if (code.Length == 0) throw new InvalidOperationException("맵 코드 미확정: 인식 결과가 두 번 일치하지 않았습니다.");
+        var course = await ReadIdentityAsync(frame, endless, settings, token, earlyCode);
+        if (!HasTextReader(settings)) return course;
+        var names = await ReadNamesAsync(frame, settings, token);
+        return course with { Title = names.Title, Creator = names.Creator };
+    }
+
+    internal static async Task<CourseInfo> ReadIdentityAsync(GameFrame frame, bool endless,
+        CourseConnectionSettings settings, CancellationToken token, string? earlyCode = null)
+    {
+        token.ThrowIfCancellationRequested();
+        var code = HudDeathDetector.ReadCode(frame);
+        if (code.Length == 0 && !string.IsNullOrEmpty(earlyCode) && HudDeathDetector.ValidCode(earlyCode))
+            code = ParseCode(earlyCode);
+        int? lives = endless ? ReadLives(frame) : null;
+        if (!HasTextReader(settings))
+        {
+            if (code.Length == 0)
+                throw new InvalidOperationException("맵 코드를 읽지 못했습니다. 캡처 화면과 글자 인식 설정을 확인하세요.");
+            return new(code, "", "", endless ? "어마챌" : "일반", lives);
+        }
+        if (code.Length == 0)
+        {
+            var original = await OcrAsync(frame, settings, .06, .235, .28, .06, true, token);
+            var enlarged = await OcrAsync(frame, settings, .06, .235, .28, .06, true, token, scale: 2);
+            var contrast = await OcrAsync(frame, settings, .055, .228, .29, .074, true, token,
+                enhanceText: true);
+            code = ConfirmCode(original, enlarged, contrast);
+            if (!HudDeathDetector.ValidCode(code))
+                throw new InvalidOperationException("맵 코드를 읽지 못해 다시 확인하고 있습니다.");
+        }
+        return new(code, "", "", endless ? "어마챌" : "일반", lives);
+    }
+
+    internal static async Task<(string Title, string Creator)> ReadNamesAsync(GameFrame frame,
+        CourseConnectionSettings settings, CancellationToken token)
+    {
         // All title lines above the divider. The name ends BEFORE the flag (.835)
         // and avatar; its left edge varies with name length.
         var title = await OcrAsync(TitleTextFrame(frame), settings, .055, .088, .89, .133, false, token, pageSegmentation: "6", enhanceText: true);
         title = Regex.Replace(title, @"\s*\r?\n\s*", " ").Trim();
         var creator = await OcrAsync(frame, settings, .50, .242, .332, .055, false, token, enhanceText: true);
-        int? lives = endless ? ReadLives(frame) : null;
-        if (endless && lives is null)
-        {
-            var text = await OcrAsync(frame, settings, .530, .54, .17, .15, true, token, digits: true);
-            if (int.TryParse(Regex.Replace(text, @"\D", ""), out var value) && value <= 999) lives = value;
-        }
-        return new(code, title, creator, endless ? "어마챌" : "일반", lives);
+        return (title, creator);
     }
-    // The game uses block digits; recognize their seven stroke positions before OCR.
-    // No specific life count is hardcoded, and ambiguous glyphs remain unknown.
-    public static int? ReadLives(GameFrame frame)
-    {
-        const int width = 180, height = 100;
-        var gray = frame.Gray(.532, .54, .17, .15, width, height);
-        var peak = gray.Max(); if (peak < 20) return null;
-        bool White(int x, int y) => gray[y * width + x] > peak * .65;
-        var groups = new List<(int Start, int End)>(); int? begin = null;
-        for (var x = 0; x <= width; x++)
-        {
-            var occupied = x < width && Enumerable.Range(0, height).Count(y => White(x, y)) >= 3;
-            if (occupied && begin is null) begin = x;
-            if (!occupied && begin.HasValue) { if (x - begin.Value >= 3) groups.Add((begin.Value, x - 1)); begin = null; }
-        }
-        if (groups.Count is < 1 or > 3) return null;
-        var patterns = new[] { 0b1110111, 0b0010010, 0b1011101, 0b1011011, 0b0111010, 0b1101011, 0b1101111, 0b1010010, 0b1111111, 0b1111011 };
-        var number = 0;
-        foreach (var group in groups)
-        {
-            var rows = Enumerable.Range(0, height).Where(y => Enumerable.Range(group.Start, group.End - group.Start + 1).Any(x => White(x, y))).ToArray();
-            if (rows.Length == 0) return null;
-            var top = rows[0]; var h = rows[^1] - top + 1; var w = group.End - group.Start + 1;
-            if (h < 25) return null;
-            var bits = 0;
-            foreach (var (cx, cy) in new[] { (.5,.08), (.15,.27), (.85,.27), (.5,.50), (.15,.73), (.85,.73), (.5,.92) })
-            {
-                var count = 0; var total = 0;
-                for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++)
-                {
-                    var x = Math.Clamp(group.Start + (int)(cx * (w - 1)) + dx, group.Start, group.End);
-                    var y = Math.Clamp(top + (int)(cy * (h - 1)) + dy, top, rows[^1]);
-                    if (White(x, y)) count++; total++;
-                }
-                bits = (bits << 1) | (count > total * .45 ? 1 : 0);
-            }
-            var digit = w < h * .35 ? 1 : Array.IndexOf(patterns, bits);
-            if (digit < 0) return null;
-            number = number * 10 + digit;
-        }
-        return number;
-    }
+    public static int? ReadLives(GameFrame frame) => EndlessMapReader.ReadCardLives(frame);
     public static async Task<int?> ReadClockAsync(GameFrame frame, CourseConnectionSettings settings, CancellationToken token)
     {
         // Isolate the three white HUD digits immediately to the right of the clock icon.
@@ -344,7 +336,7 @@ public sealed partial class CourseVision
             try { await process.WaitForExitAsync(timeout.Token); }
             catch { if (!process.HasExited) process.Kill(true); throw; }
             var output = (await stdout).Trim(); var error = await stderr;
-            if (process.ExitCode != 0) throw new IOException("OCR 언어 모델/경로 확인: " + error);
+            if (process.ExitCode != 0) throw new IOException("OCR 언어 모델과 경로를 확인하세요. " + error);
             return output;
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
