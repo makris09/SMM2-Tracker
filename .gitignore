@@ -18,6 +18,7 @@ work/
 !/scripts/
 !/third-party/
 !/README.md
+!/README.en.md
 !/CONTRIBUTING.md
 !/LICENSE
 __pycache__/

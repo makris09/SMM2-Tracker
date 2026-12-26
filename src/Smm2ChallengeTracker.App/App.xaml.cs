@@ -13,7 +13,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             WriteStartupLog(args.Exception);
-            MessageBox.Show(args.Exception.Message, "SMM2 Tracker 시작 오류", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(args.Exception.Message, Ui.StartupError, MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
             Shutdown(1);
         };
@@ -85,7 +85,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             WriteStartupLog(ex);
-            MessageBox.Show(ex.Message, "SMM2 Tracker 시작 오류", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(ex.Message, Ui.StartupError, MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }

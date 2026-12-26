@@ -29,8 +29,8 @@ public partial class MainWindow
             if (ForgetObsPassword.Visibility == Visibility.Visible)
             {
                 RememberObsPassword.Visibility = Visibility.Visible;
-                RememberObsPassword.Content = "저장한 암호 변경";
-                PasswordHint.Text = "체크하면 다음 연결에 성공했을 때 바뀝니다.";
+                RememberObsPassword.Content = Ui.ChangePassword;
+                PasswordHint.Text = Ui.ChangeHint;
             }
         };
         LoadObsPassword();
@@ -41,10 +41,10 @@ public partial class MainWindow
         ForgetObsPassword.Visibility = stored ? Visibility.Visible : Visibility.Collapsed;
         RememberObsPassword.Visibility = stored ? Visibility.Collapsed : Visibility.Visible;
         RememberObsPassword.IsChecked = false;
-        RememberObsPassword.Content = "이 PC에 암호 기억";
+        RememberObsPassword.Content = Ui.Remember;
         PasswordHint.Text = stored
-            ? "이 주소에 저장한 암호를 사용합니다."
-            : "체크하면 OBS 인증 후 Windows 자격 증명 관리자에 저장합니다.";
+            ? Ui.UsingPassword
+            : Ui.PasswordHint;
     }
 
     private void LoadObsPassword()
@@ -61,7 +61,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            PasswordHint.Text = "저장한 암호를 읽지 못했습니다. 암호를 직접 입력하세요.";
+            PasswordHint.Text = Ui.EnterPassword;
         }
     }
 
@@ -73,11 +73,11 @@ public partial class MainWindow
             _passwords.Delete(_passwordTarget);
             CourseObsPassword.Clear();
             ShowPasswordOptions(false);
-            PasswordHint.Text = "이 주소에 저장한 암호를 삭제했습니다.";
+            PasswordHint.Text = Ui.PasswordDeleted;
         }
         catch (Win32Exception)
         {
-            PasswordHint.Text = "암호를 삭제하지 못했습니다. Windows 자격 증명 관리자를 확인하세요.";
+            PasswordHint.Text = Ui.ForgetFailed;
         }
     }
 
@@ -87,9 +87,9 @@ public partial class MainWindow
         var target = WindowsObsPasswords.Target(address);
         var password = CourseObsPassword.Password;
         if (remember && target == null)
-            throw new InvalidOperationException("암호를 기억하려면 OBS 서버 주소를 확인하세요.");
+            throw new InvalidOperationException(Ui.PasswordAddress);
         if (remember && password.Length == 0)
-            throw new InvalidOperationException("기억할 암호를 입력하거나 암호 기억을 해제하세요.");
+            throw new InvalidOperationException(Ui.PasswordRequired);
 
         CourseObsAddress.IsEnabled = CourseObsPassword.IsEnabled = PasswordOptions.IsEnabled = false;
         try
@@ -98,7 +98,7 @@ public partial class MainWindow
             if (!remember || target == null) return;
             if (!_courseObs.UsedPassword)
             {
-                PasswordHint.Text = "OBS에서 암호를 요청하지 않아 저장하지 않았습니다.";
+                PasswordHint.Text = Ui.PasswordSkipped;
                 return;
             }
 
@@ -110,17 +110,17 @@ public partial class MainWindow
             }
             catch (Exception ex) when (ex is Win32Exception or ArgumentException)
             {
-                PasswordHint.Text = "OBS에 연결했습니다. 암호는 저장하지 못했습니다.";
+                PasswordHint.Text = Ui.PasswordFailed;
             }
         }
         catch (Exception ex) when (ex is WebSocketException or SocketException or HttpRequestException or OperationCanceledException)
         {
             throw new InvalidOperationException(
-                "OBS에 연결하지 못했습니다. OBS와 WebSocket 서버가 켜져 있는지, 주소와 포트가 맞는지 확인해 주세요.", ex);
+                Ui.ObsFailed, ex);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException)
         {
-            throw new InvalidOperationException("OBS 응답을 읽지 못했습니다. WebSocket 서버 주소와 포트를 확인해 주세요.", ex);
+            throw new InvalidOperationException(Ui.ObsResponse, ex);
         }
         finally
         {

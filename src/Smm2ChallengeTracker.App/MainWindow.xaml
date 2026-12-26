@@ -1,6 +1,7 @@
 <Window x:Class="Smm2ChallengeTracker.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:Smm2ChallengeTracker.App"
         Title="SMM2 Tracker" Width="1120" Height="760" MinWidth="820" MinHeight="640"
         Background="{StaticResource PageBrush}" Foreground="{StaticResource TextBrush}" FontSize="13"
         FontFamily="{StaticResource TrackerFont}" Typography.NumeralAlignment="Tabular"
@@ -17,9 +18,9 @@
     <Border x:Name="SaveAlert" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
             Background="{StaticResource WarningFillBrush}" Padding="14,6">
       <DockPanel>
-        <Button x:Name="FixSetting" DockPanel.Dock="Right" Content="설정 열기" Click="FixSetting_Click"
+        <Button x:Name="FixSetting" DockPanel.Dock="Right" Content="{x:Static app:Ui.OpenSettings}" Click="FixSetting_Click"
                 Visibility="Collapsed" Margin="12,0,0,0"/>
-        <Button x:Name="RetrySave" DockPanel.Dock="Right" Content="다시 저장" Click="RetrySave_Click" Margin="12,0,0,0"/>
+        <Button x:Name="RetrySave" DockPanel.Dock="Right" Content="{x:Static app:Ui.Retry}" Click="RetrySave_Click" Margin="12,0,0,0"/>
         <TextBlock x:Name="SaveAlertText" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}"
                    TextWrapping="Wrap" MaxHeight="60" TextTrimming="CharacterEllipsis"
                    ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Assertive"/>
@@ -54,39 +55,39 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <Button x:Name="GameButton" Style="{StaticResource NavButton}" Click="Game_Click"
-                  ToolTip="게임 정보" AutomationProperties.Name="게임 정보" Background="{StaticResource SelectedBrush}"
+                  ToolTip="{x:Static app:Ui.Game}" AutomationProperties.Name="{x:Static app:Ui.Game}" Background="{StaticResource SelectedBrush}"
                   Foreground="{StaticResource AccentBrush}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource NavIcon}" Text="&#xE7FC;"/>
-              <TextBlock Text="게임 정보" Style="{StaticResource NavLabel}"/>
+              <TextBlock Text="{x:Static app:Ui.Game}" Style="{StaticResource NavLabel}"/>
             </StackPanel>
           </Button>
           <Button x:Name="HistoryButton" Style="{StaticResource NavButton}" Click="History_Click"
-                  ToolTip="플레이 기록" AutomationProperties.Name="플레이 기록">
+                  ToolTip="{x:Static app:Ui.History}" AutomationProperties.Name="{x:Static app:Ui.History}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource NavIcon}" Text="&#xE81C;"/>
-              <TextBlock Text="플레이 기록" Style="{StaticResource NavLabel}"/>
+              <TextBlock Text="{x:Static app:Ui.History}" Style="{StaticResource NavLabel}"/>
             </StackPanel>
           </Button>
           <Button x:Name="GraphButton" Style="{StaticResource NavButton}" Click="Graph_Click"
-                  ToolTip="어마챌 그래프" AutomationProperties.Name="어마챌 그래프">
+                  ToolTip="{x:Static app:Ui.EndlessGraph}" AutomationProperties.Name="{x:Static app:Ui.EndlessGraph}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource NavIcon}" Text="&#xE9D2;"/>
-              <TextBlock Text="어마챌 그래프" Style="{StaticResource NavLabel}"/>
+              <TextBlock Text="{x:Static app:Ui.EndlessGraph}" Style="{StaticResource NavLabel}"/>
             </StackPanel>
           </Button>
           <Button x:Name="UrlsButton" Style="{StaticResource NavButton}" Click="CourseUrls_Click"
-                  ToolTip="오버레이" AutomationProperties.Name="오버레이">
+                  ToolTip="{x:Static app:Ui.Overlay}" AutomationProperties.Name="{x:Static app:Ui.Overlay}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource NavIcon}" Text="&#xE7F4;"/>
-              <TextBlock Text="오버레이" Style="{StaticResource NavLabel}"/>
+              <TextBlock Text="{x:Static app:Ui.Overlay}" Style="{StaticResource NavLabel}"/>
             </StackPanel>
           </Button>
           <Button x:Name="SettingsButton" Style="{StaticResource NavButton}" Click="CourseSettings_Click"
-                  ToolTip="설정" AutomationProperties.Name="설정">
+                  ToolTip="{x:Static app:Ui.Settings}" AutomationProperties.Name="{x:Static app:Ui.Settings}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource NavIcon}" Text="&#xE713;"/>
-              <TextBlock Text="설정" Style="{StaticResource NavLabel}"/>
+              <TextBlock Text="{x:Static app:Ui.Settings}" Style="{StaticResource NavLabel}"/>
             </StackPanel>
           </Button>
         </StackPanel>
@@ -108,8 +109,8 @@
         <TextBlock x:Name="CourseLiveTitle" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
         <DockPanel x:Name="CourseMeta" Height="32" Margin="0,2,0,0">
           <TextBlock x:Name="CourseCode" FontSize="16" VerticalAlignment="Center"/>
-          <Button x:Name="CopyCodeButton" Click="CopyText_Click" ToolTip="맵 코드 복사" Style="{StaticResource LinkButton}"
-                  AutomationProperties.Name="맵 코드 복사" Tag="{Binding Text, ElementName=CourseCode}" Margin="2,0,0,0">
+          <Button x:Name="CopyCodeButton" Click="CopyText_Click" ToolTip="{x:Static app:Ui.CopyCode}" Style="{StaticResource LinkButton}"
+                  AutomationProperties.Name="{x:Static app:Ui.CopyCode}" Tag="{Binding Text, ElementName=CourseCode}" Margin="2,0,0,0">
             <TextBlock Style="{StaticResource NavIcon}" Text="&#xE8C8;"/>
           </Button>
           <TextBlock x:Name="CourseMode" VerticalAlignment="Center" Margin="14,0,0,0"/>
@@ -129,11 +130,11 @@
                      SizeChanged="KeepCaptionSize">
               <StackPanel x:Name="MainStats" Orientation="Horizontal" SizeChanged="KeepCaptionSize">
                 <StackPanel Margin="0,0,56,0">
-                  <TextBlock x:Name="TimeCaption" Text="플레이 시간" Style="{StaticResource Caption}"/>
+                  <TextBlock x:Name="TimeCaption" Text="{x:Static app:Ui.PlayTime}" Style="{StaticResource Caption}"/>
                   <TextBlock x:Name="CourseTime" FontSize="64" FontWeight="Bold"/>
                 </StackPanel>
                 <StackPanel>
-                  <TextBlock x:Name="DeathsCaption" Text="사망 횟수" Style="{StaticResource Caption}"/>
+                  <TextBlock x:Name="DeathsCaption" Text="{x:Static app:Ui.Deaths}" Style="{StaticResource Caption}"/>
                   <StackPanel x:Name="DeathsValue" Orientation="Horizontal">
                     <Image x:Name="DeathIcon" Width="42" Height="42" VerticalAlignment="Center"
                            RenderOptions.BitmapScalingMode="NearestNeighbor"/>
@@ -153,15 +154,15 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,30,0,11">
               <StackPanel x:Name="AttemptStat" Margin="32,0,0,0">
-                <TextBlock x:Name="AttemptStatCaption" Text="회차" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="AttemptStatCaption" Text="{x:Static app:Ui.Attempt}" Style="{StaticResource Caption}"/>
                 <TextBlock x:Name="CourseAttempt" FontSize="22" FontWeight="SemiBold"/>
               </StackPanel>
               <StackPanel x:Name="LivesStat" Margin="32,0,0,0">
-                <TextBlock Text="목숨" Style="{StaticResource Caption}"/>
+                <TextBlock Text="{x:Static app:Ui.Lives}" Style="{StaticResource Caption}"/>
                 <TextBlock x:Name="CourseLives" FontSize="22" FontWeight="SemiBold"/>
               </StackPanel>
               <StackPanel x:Name="ClearsStat" Margin="32,0,0,0">
-                <TextBlock Text="클리어" Style="{StaticResource Caption}"/>
+                <TextBlock Text="{x:Static app:Ui.ClearsHeading}" Style="{StaticResource Caption}"/>
                 <TextBlock x:Name="CourseClears" FontSize="22" FontWeight="SemiBold"/>
               </StackPanel>
             </StackPanel>
@@ -173,7 +174,7 @@
             <TextBlock Text="&#xE7BA;" Style="{StaticResource NavIcon}"
                        Foreground="{StaticResource WarningBrush}" Margin="0,0,10,0"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
-              <Button Content="직접 입력…" Click="ReviewMap_Click" Background="Transparent" Padding="10,5"/>
+              <Button Content="{x:Static app:Ui.EnterCount}" Click="ReviewMap_Click" Background="Transparent" Padding="10,5"/>
               <Button x:Name="QuickKeep" Click="ReviewDecision_Click" Padding="12,5"
                       Visibility="{Binding Visibility, ElementName=ApplyMapButton}"
                       Tag="{Binding Tag, ElementName=ApplyMapButton}" Content="{Binding Content, ElementName=KeepMapButton}"/>
@@ -189,8 +190,8 @@
 
       <DockPanel x:Name="RecentPanel" Grid.Row="2">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-          <Button Content="전체 보기" DockPanel.Dock="Right" Click="History_Click" Style="{StaticResource LinkButton}"/>
-          <TextBlock Text="최근 플레이" Style="{StaticResource Heading}"/>
+          <Button Content="{x:Static app:Ui.ShowAll}" DockPanel.Dock="Right" Click="History_Click" Style="{StaticResource LinkButton}"/>
+          <TextBlock Text="{x:Static app:Ui.Recent}" Style="{StaticResource Heading}"/>
         </DockPanel>
         <Grid>
           <DataGrid x:Name="CourseHistoryList" AutoGenerateColumns="False" IsReadOnly="True"
@@ -199,7 +200,7 @@
                     RowHeight="48" ColumnHeaderHeight="33" Background="Transparent" RowBackground="Transparent"
                     Foreground="{StaticResource TextBrush}" BorderThickness="0" GridLinesVisibility="None">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="맵" Width="*" MinWidth="104">
+              <DataGridTemplateColumn Header="{x:Static app:Ui.Course}" Width="*" MinWidth="104">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate>
                     <StackPanel VerticalAlignment="Center" Margin="6,0">
@@ -210,16 +211,16 @@
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
-              <DataGridTemplateColumn Header="결과" Width="72" MinWidth="72" CellTemplate="{StaticResource PlayResult}"/>
-              <DataGridTextColumn Header="회차" Binding="{Binding Attempt}" Width="48" MinWidth="48"
+              <DataGridTemplateColumn Header="{x:Static app:Ui.Result}" Width="72" MinWidth="72" CellTemplate="{StaticResource PlayResult}"/>
+              <DataGridTextColumn Header="{x:Static app:Ui.Attempt}" Binding="{Binding Attempt}" Width="48" MinWidth="48"
                                   HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
-              <DataGridTextColumn Header="플레이 시간" Binding="{Binding DurationText}" Width="86" MinWidth="86"
+              <DataGridTextColumn Header="{x:Static app:Ui.PlayTime}" Binding="{Binding DurationText}" Width="86" MinWidth="86"
                                   HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
-              <DataGridTextColumn Header="사망" Binding="{Binding Deaths}" Width="52" MinWidth="52"
+              <DataGridTextColumn Header="{x:Static app:Ui.DeathCount}" Binding="{Binding Deaths}" Width="52" MinWidth="52"
                                   HeaderStyle="{StaticResource NumberHeader}" ElementStyle="{StaticResource NumberCell}"/>
             </DataGrid.Columns>
           </DataGrid>
-          <TextBlock x:Name="RecentEmpty" Text="플레이를 마친 맵이 여기에 쌓입니다." IsHitTestVisible="False"
+          <TextBlock x:Name="RecentEmpty" Text="{x:Static app:Ui.NoRecent}" IsHitTestVisible="False"
                      Style="{StaticResource Caption}" Margin="6,48,0,0"/>
         </Grid>
       </DockPanel>
@@ -229,7 +230,7 @@
         <StackPanel Margin="4,0,4,4">
           <DockPanel Margin="0,0,0,10" MinHeight="28">
             <TextBlock x:Name="CaptureStatus" DockPanel.Dock="Right" VerticalAlignment="Center"/>
-            <TextBlock Text="캡처" Style="{StaticResource Heading}"/>
+            <TextBlock Text="{x:Static app:Ui.Capture}" Style="{StaticResource Heading}"/>
           </DockPanel>
           <Button x:Name="CourseCaptureButton" Click="CourseCapture_Click" Margin="0" Height="52">
             <StackPanel Orientation="Horizontal">
@@ -245,12 +246,12 @@
             <TextBlock x:Name="CourseActionStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           </Border>
           <DockPanel Margin="0,24,0,8">
-            <Button Content="배치 편집" Click="CourseLayout_Click" DockPanel.Dock="Right" Style="{StaticResource LinkButton}"/>
-            <TextBlock Text="배치 프리셋" Style="{StaticResource Heading}"/>
+            <Button Content="{x:Static app:Ui.EditLayout}" Click="CourseLayout_Click" DockPanel.Dock="Right" Style="{StaticResource LinkButton}"/>
+            <TextBlock Text="{x:Static app:Ui.LayoutPresets}" Style="{StaticResource Heading}"/>
           </DockPanel>
-          <ComboBox x:Name="QuickPresets" AutomationProperties.Name="배치 프리셋 선택"
+          <ComboBox x:Name="QuickPresets" AutomationProperties.Name="{x:Static app:Ui.PickPreset}"
                     SelectionChanged="PresetSelected" Margin="0,0,0,8"/>
-          <Button x:Name="ApplyQuickPreset" Content="방송에 적용" Click="ApplyQuickPreset_Click"
+          <Button x:Name="ApplyQuickPreset" Content="{x:Static app:Ui.ApplyLayout}" Click="ApplyQuickPreset_Click"
                   Margin="0,0,0,8" IsEnabled="False"/>
           <TextBlock x:Name="PresetInfo" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
@@ -262,7 +263,7 @@
 
     <DockPanel x:Name="SettingsHost" Grid.Column="1" Visibility="Collapsed" Margin="24,20">
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16" MinHeight="36">
-        <Button x:Name="OpenEditorButton" Content="배치 편집" Click="CourseLayout_Click"
+        <Button x:Name="OpenEditorButton" Content="{x:Static app:Ui.EditLayout}" Click="CourseLayout_Click"
                 DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="16,0,0,0" Padding="22,6"/>
         <TextBlock x:Name="SettingsTitle" Style="{StaticResource PageTitle}" Margin="0,0,20,0"/>
         <Border Style="{StaticResource StatusNote}">
@@ -275,9 +276,21 @@
         <!-- Leave room for the focus ring at the clipped edges. -->
         <Grid Margin="4,4,4,8">
           <StackPanel x:Name="CourseSettingsPanel">
-            <TextBlock Text="OBS 연결" Style="{StaticResource Heading}"/>
+            <DockPanel Margin="0,0,0,22">
+              <TextBlock Text="{x:Static app:Ui.LanguageLabel}" Style="{StaticResource FieldLabel}"
+                         VerticalAlignment="Center" Margin="0,0,14,0"/>
+              <ComboBox x:Name="DisplayLanguageInput" SelectedValuePath="Tag" Width="190"
+                        AutomationProperties.Name="{x:Static app:Ui.LanguageLabel}" Margin="0,0,14,0">
+                <ComboBoxItem Tag="system" Content="{x:Static app:Ui.FollowWindows}"/>
+                <ComboBoxItem Tag="ko" Content="한국어"/>
+                <ComboBoxItem Tag="en" Content="English"/>
+              </ComboBox>
+              <TextBlock Text="{x:Static app:Ui.LanguageHint}" Style="{StaticResource Caption}"
+                         VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+            <TextBlock Text="{x:Static app:Ui.ObsConnection}" Style="{StaticResource Heading}"/>
             <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,14"
-                       Text="OBS의 도구 메뉴에서 WebSocket 서버 설정을 열어 서버를 켜세요."/>
+                       Text="{x:Static app:Ui.ObsHint}"/>
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition/>
@@ -285,41 +298,41 @@
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,12,0">
-                <TextBlock Text="서버 주소" Style="{StaticResource FieldLabel}"/>
-                <TextBox x:Name="CourseObsAddress" AutomationProperties.Name="OBS WebSocket 서버 주소" Text="ws://127.0.0.1:4455"/>
+                <TextBlock Text="{x:Static app:Ui.Address}" Style="{StaticResource FieldLabel}"/>
+                <TextBox x:Name="CourseObsAddress" AutomationProperties.Name="{x:Static app:Ui.ObsAddress}" Text="ws://127.0.0.1:4455"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                <TextBlock Text="OBS 암호" Style="{StaticResource FieldLabel}"/>
-                <PasswordBox x:Name="CourseObsPassword" AutomationProperties.Name="OBS 암호"/>
+                <TextBlock Text="{x:Static app:Ui.ObsPassword}" Style="{StaticResource FieldLabel}"/>
+                <PasswordBox x:Name="CourseObsPassword" AutomationProperties.Name="{x:Static app:Ui.ObsPassword}"/>
               </StackPanel>
-              <Button Grid.Column="2" Content="소스 불러오기" Click="CourseConnect_Click" MinHeight="34"
+              <Button Grid.Column="2" Content="{x:Static app:Ui.LoadSources}" Click="CourseConnect_Click" MinHeight="34"
                       VerticalAlignment="Bottom" Margin="0" x:Name="LoadSourcesButton" ToolTipService.ShowOnDisabled="True"/>
             </Grid>
             <DockPanel x:Name="PasswordOptions" Margin="0,10,0,0" LastChildFill="True">
               <CheckBox x:Name="RememberObsPassword" Margin="0,0,12,0" VerticalAlignment="Center"
-                        Content="이 PC에 암호 기억" IsChecked="False"
-                        ToolTip="이 PC의 현재 Windows 계정에만 저장합니다. 공용 계정에서는 해제해 두세요."/>
-              <Button x:Name="ForgetObsPassword" Click="ForgetObsPassword_Click" Content="저장한 암호 삭제"
-                      ToolTip="이 서버 주소에 저장한 암호를 이 PC에서 삭제합니다. OBS의 암호는 바뀌지 않습니다."
+                        Content="{x:Static app:Ui.Remember}" IsChecked="False"
+                        ToolTip="{x:Static app:Ui.RememberHint}"/>
+              <Button x:Name="ForgetObsPassword" Click="ForgetObsPassword_Click" Content="{x:Static app:Ui.Forget}"
+                      ToolTip="{x:Static app:Ui.ForgetHint}"
                       Foreground="{StaticResource DangerBrush}" Visibility="Collapsed" Padding="9,4" MinHeight="30"/>
               <TextBlock x:Name="PasswordHint" Style="{StaticResource Caption}" VerticalAlignment="Center"
                          AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
 
-            <TextBlock Text="게임 화면" Style="{StaticResource Heading}" Margin="0,32,0,14"/>
+            <TextBlock Text="{x:Static app:Ui.GameVideo}" Style="{StaticResource Heading}" Margin="0,32,0,14"/>
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition/>
                 <ColumnDefinition Width="166"/>
               </Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,12,0">
-                <TextBlock Text="게임 화면 소스 (채팅과 후원이 없는 16:9 소스)" Style="{StaticResource FieldLabel}"/>
-                <ComboBox x:Name="CourseSourceInput" IsEditable="True" AutomationProperties.Name="OBS 게임 화면 소스"/>
+                <TextBlock Text="{x:Static app:Ui.SourceHint}" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="CourseSourceInput" IsEditable="True" AutomationProperties.Name="{x:Static app:Ui.ObsSource}"/>
               </StackPanel>
               <StackPanel Grid.Column="1">
-                <TextBlock Text="캡처 간격 (초)" Style="{StaticResource FieldLabel}"/>
+                <TextBlock Text="{x:Static app:Ui.Interval}" Style="{StaticResource FieldLabel}"/>
                 <ComboBox x:Name="CourseCaptureIntervalInput" IsEditable="True" Text="0.5"
-                          AutomationProperties.Name="캡처 간격 (초)" ToolTip="0.1초부터 10초까지 입력할 수 있습니다.">
+                          AutomationProperties.Name="{x:Static app:Ui.Interval}" ToolTip="{x:Static app:Ui.IntervalHint}">
                   <ComboBoxItem Content="0.1"/>
                   <ComboBoxItem Content="0.2"/>
                   <ComboBoxItem Content="0.25"/>
@@ -331,52 +344,52 @@
                 </ComboBox>
               </StackPanel>
             </Grid>
-            <CheckBox x:Name="DetectShortFadesInput" Content="짧은 화면 전환 감지" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+            <CheckBox x:Name="DetectShortFadesInput" Content="{x:Static app:Ui.ShortFades}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
             <TextBlock Style="{StaticResource Caption}" Margin="26,2,0,0"
-                       Text="빠른 재시작과 지도 화면을 놓치지 않도록 잠시 0.1초 간격으로 읽습니다. OBS 부하가 늘 수 있습니다."/>
+                       Text="{x:Static app:Ui.ShortFadesHint}"/>
 
             <StackPanel x:Name="CorrectionPanel" Margin="0,32,0,0">
-              <TextBlock Text="어마챌 클리어 수" Style="{StaticResource Heading}"/>
+              <TextBlock Text="{x:Static app:Ui.EndlessClears}" Style="{StaticResource Heading}"/>
               <TextBlock x:Name="CourseClearsStatus" Margin="0,6,0,0" Style="{StaticResource Caption}"/>
               <TextBlock x:Name="MapWarning" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
                          Visibility="Collapsed" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
               <WrapPanel Margin="0,12,0,0">
                 <TextBox x:Name="CourseClearsInput" Width="94" MaxLength="6" Margin="0,0,8,0"
-                         AutomationProperties.Name="정정할 클리어 수" ToolTip="0에서 999999 사이의 숫자를 입력하세요."
+                         AutomationProperties.Name="{x:Static app:Ui.CorrectCount}" ToolTip="{x:Static app:Ui.CountHint}"
                          TextChanged="ClearsInput_Changed"/>
-                <Button x:Name="SetClearsButton" Content="이 숫자로 정정" Click="CourseSetClears_Click" IsEnabled="False"
-                        ToolTip="방송에 바로 반영됩니다." ToolTipService.ShowOnDisabled="True"/>
-                <Button x:Name="KeepMapButton" Content="현재 값 유지" Click="ReviewDecision_Click"
+                <Button x:Name="SetClearsButton" Content="{x:Static app:Ui.ApplyCount}" Click="CourseSetClears_Click" IsEnabled="False"
+                        ToolTip="{x:Static app:Ui.Immediate}" ToolTipService.ShowOnDisabled="True"/>
+                <Button x:Name="KeepMapButton" Content="{x:Static app:Ui.KeepCount}" Click="ReviewDecision_Click"
                         Tag="{Binding Tag, ElementName=ApplyMapButton}"
                         Visibility="{Binding Visibility, ElementName=ApplyMapButton}"
-                        ToolTip="방송에 표시된 값을 그대로 두고 안내를 닫습니다."/>
+                        ToolTip="{x:Static app:Ui.KeepHint}"/>
                 <Button x:Name="ApplyMapButton" Visibility="Collapsed" Click="ReviewDecision_Click"
                         Style="{StaticResource CorrectionButton}"
-                        ToolTip="지도에서 읽은 숫자로 방송 표시를 바꿉니다."/>
+                        ToolTip="{x:Static app:Ui.UpdateHint}"/>
               </WrapPanel>
             </StackPanel>
 
-            <Expander Header="목숨과 클리어 수 변경 기록" Margin="0,32,0,0">
-              <ListBox x:Name="CourseEndlessHistoryList" Height="170" AutomationProperties.Name="어마챌 변경 기록"
+            <Expander Header="{x:Static app:Ui.Changes}" Margin="0,32,0,0">
+              <ListBox x:Name="CourseEndlessHistoryList" Height="170" AutomationProperties.Name="{x:Static app:Ui.EndlessChanges}"
                        Background="Transparent" BorderThickness="0">
                 <ListBox.ItemTemplate>
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="{Binding At}" Width="130" Foreground="{StaticResource LabelBrush}"/>
-                      <TextBlock Text="{Binding Lives, StringFormat=목숨 {0}}" Width="90"/>
-                      <TextBlock Text="{Binding Clears, StringFormat=클리어 {0}}" Width="110"/>
+                      <TextBlock Text="{Binding Lives, StringFormat={x:Static app:Ui.LivesFormat}}" Width="90"/>
+                      <TextBlock Text="{Binding Clears, StringFormat={x:Static app:Ui.ClearsFormat}}" Width="110"/>
                       <TextBlock Text="{Binding Source}" Foreground="{StaticResource LabelBrush}"/>
                     </StackPanel>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
             </Expander>
-            <Expander Header="맵 제목과 제작자 인식" Margin="0,8,0,0">
+            <Expander Header="{x:Static app:Ui.NameRecognition}" Margin="0,8,0,0">
               <StackPanel>
-                <CheckBox x:Name="UseWizulInput" Content="Wizul에서 맵 제목과 제작자 조회" HorizontalAlignment="Left"/>
-                <TextBlock Text="비공식 서비스인 Wizul에 맵 코드와 제작자 코드만 보냅니다. 설정을 바꾸면 다음 캡처부터 적용됩니다."
+                <CheckBox x:Name="UseWizulInput" Content="{x:Static app:Ui.UseWizul}" HorizontalAlignment="Left"/>
+                <TextBlock Text="{x:Static app:Ui.WizulHint}"
                            Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="26,2,0,8"/>
-                <TextBlock Text="조회가 꺼져 있거나 맵을 찾지 못하면 설정된 PaddleOCR 또는 Tesseract로 화면을 읽습니다."
+                <TextBlock Text="{x:Static app:Ui.FallbackHint}"
                            TextWrapping="Wrap"
                            Style="{StaticResource Caption}" Margin="26,0,0,12"/>
                 <Grid>
@@ -385,20 +398,20 @@
                     <ColumnDefinition Width="166"/>
                   </Grid.ColumnDefinitions>
                   <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="Tesseract 실행 파일" Style="{StaticResource FieldLabel}"/>
-                    <TextBox x:Name="CourseTesseractInput" AutomationProperties.Name="Tesseract 실행 파일"/>
+                    <TextBlock Text="{x:Static app:Ui.Tesseract}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox x:Name="CourseTesseractInput" AutomationProperties.Name="{x:Static app:Ui.Tesseract}"/>
                   </StackPanel>
                   <StackPanel Grid.Column="1">
-                    <TextBlock Text="인식 언어" Style="{StaticResource FieldLabel}"/>
-                    <TextBox x:Name="CourseLanguagesInput" Text="jpn+kor+eng" AutomationProperties.Name="인식 언어"
-                             ToolTip="일본어, 한국어, 영어를 함께 읽으려면 jpn+kor+eng를 입력하세요."/>
+                    <TextBlock Text="{x:Static app:Ui.OcrLanguages}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox x:Name="CourseLanguagesInput" Text="jpn+kor+eng" AutomationProperties.Name="{x:Static app:Ui.OcrLanguages}"
+                             ToolTip="{x:Static app:Ui.OcrHint}"/>
                   </StackPanel>
                 </Grid>
               </StackPanel>
             </Expander>
-            <Expander Header="현재 맵 정보 직접 수정" Margin="0,8,0,0">
+            <Expander Header="{x:Static app:Ui.EditCourse}" Margin="0,8,0,0">
               <StackPanel>
-                <TextBlock Text="캡처를 중지한 뒤 바꿀 항목만 입력하세요. 빈칸은 기존 내용을 유지합니다."
+                <TextBlock Text="{x:Static app:Ui.EditHint}"
                            Style="{StaticResource Caption}" Margin="0,0,0,12"/>
                 <Grid>
                   <Grid.ColumnDefinitions>
@@ -407,61 +420,61 @@
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="맵 제목" Style="{StaticResource FieldLabel}"/>
-                    <TextBox x:Name="CourseCorrectTitle" AutomationProperties.Name="수정할 맵 제목"/>
+                    <TextBlock Text="{x:Static app:Ui.Title}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox x:Name="CourseCorrectTitle" AutomationProperties.Name="{x:Static app:Ui.NewTitle}"/>
                   </StackPanel>
                   <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                    <TextBlock Text="제작자" Style="{StaticResource FieldLabel}"/>
-                    <TextBox x:Name="CourseCorrectCreator" AutomationProperties.Name="수정할 제작자"/>
+                    <TextBlock Text="{x:Static app:Ui.Creator}" Style="{StaticResource FieldLabel}"/>
+                    <TextBox x:Name="CourseCorrectCreator" AutomationProperties.Name="{x:Static app:Ui.NewCreator}"/>
                   </StackPanel>
-                  <Button Grid.Column="2" Content="맵 정보 저장" Click="CourseCorrect_Click" VerticalAlignment="Bottom"
+                  <Button Grid.Column="2" Content="{x:Static app:Ui.SaveCourse}" Click="CourseCorrect_Click" VerticalAlignment="Bottom"
                           MinHeight="34" Margin="0"/>
                 </Grid>
               </StackPanel>
             </Expander>
-            <Expander Header="이미지 파일로 테스트" Margin="0,8,0,0">
+            <Expander Header="{x:Static app:Ui.ImageTest}" Margin="0,8,0,0">
               <StackPanel>
-                <TextBlock Text="선택한 이미지를 반복해서 읽습니다. 방송 전에 OBS 소스로 전환하세요."
+                <TextBlock Text="{x:Static app:Ui.ImageHint}"
                            Style="{StaticResource Caption}" Margin="0,0,0,12"/>
                 <DockPanel>
-                  <Button Content="OBS 소스로 전환" Click="CourseClearImage_Click" DockPanel.Dock="Right" Margin="8,0,0,0"/>
-                  <Button Content="이미지 선택" Click="CourseSelectImage_Click" DockPanel.Dock="Right" Margin="8,0,0,0"/>
-                  <TextBox x:Name="CourseImageInput" AutomationProperties.Name="테스트 이미지 경로"/>
+                  <Button Content="{x:Static app:Ui.UseObs}" Click="CourseClearImage_Click" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                  <Button Content="{x:Static app:Ui.ChooseImage}" Click="CourseSelectImage_Click" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                  <TextBox x:Name="CourseImageInput" AutomationProperties.Name="{x:Static app:Ui.ImagePath}"/>
                 </DockPanel>
               </StackPanel>
             </Expander>
           </StackPanel>
 
           <StackPanel x:Name="CourseUrlsPanel">
-            <TextBlock Text="OBS 브라우저 소스" Style="{StaticResource Heading}"/>
-            <TextBlock Text="브라우저 소스를 추가하고 아래 주소와 해상도를 그대로 입력하세요."
+            <TextBlock Text="{x:Static app:Ui.BrowserSource}" Style="{StaticResource Heading}"/>
+            <TextBlock Text="{x:Static app:Ui.BrowserHint}"
                        Style="{StaticResource Caption}" Margin="0,6,0,14"/>
-            <TextBlock Text="주소" Style="{StaticResource FieldLabel}"/>
+            <TextBlock Text="{x:Static app:Ui.Url}" Style="{StaticResource FieldLabel}"/>
             <ItemsControl x:Name="CourseOverlayLinks" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="주소 복사" Click="CopyText_Click" MinHeight="34"
+                    <Button DockPanel.Dock="Right" Content="{x:Static app:Ui.CopyUrl}" Click="CopyText_Click" MinHeight="34"
                             Tag="{Binding Url}" Margin="8,0,0,0"/>
                     <TextBox Text="{Binding Url, Mode=OneWay}" IsReadOnly="True"
-                             AutomationProperties.Name="통합 오버레이 주소"/>
+                             AutomationProperties.Name="{x:Static app:Ui.CombinedUrl}"/>
                   </DockPanel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
               <StackPanel Margin="0,0,40,0">
-                <TextBlock Text="해상도" Style="{StaticResource FieldLabel}"/>
+                <TextBlock Text="{x:Static app:Ui.Resolution}" Style="{StaticResource FieldLabel}"/>
                 <TextBlock x:Name="OverlayResolution"/>
               </StackPanel>
               <StackPanel>
-                <TextBlock Text="방송 글꼴" Style="{StaticResource FieldLabel}"/>
+                <TextBlock Text="{x:Static app:Ui.OverlayFont}" Style="{StaticResource FieldLabel}"/>
                 <TextBlock x:Name="OverlayFontLabel"/>
               </StackPanel>
             </StackPanel>
 
-            <TextBlock Text="등장과 퇴장 효과" Style="{StaticResource Heading}" Margin="0,32,0,0"/>
-            <TextBlock Text="고른 방향에서 들어오고 같은 방향으로 나갑니다. 같은 맵을 다시 시작할 때는 화면에 그대로 남습니다."
+            <TextBlock Text="{x:Static app:Ui.Effects}" Style="{StaticResource Heading}" Margin="0,32,0,0"/>
+            <TextBlock Text="{x:Static app:Ui.EffectHint}"
                        Style="{StaticResource Caption}" Margin="0,6,0,14"/>
             <StackPanel x:Name="CourseAnimationRows"/>
           </StackPanel>

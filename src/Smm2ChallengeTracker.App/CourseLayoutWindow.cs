@@ -41,8 +41,8 @@ internal sealed partial class CourseLayoutWindow : UserControl
         FontChoice.ItemsSource = new[] { OverlayFonts.NotoSansKR, OverlayFonts.Pretendard };
         FontChoice.SelectedItem = _font;
         FontChoice.SelectionChanged += ChangeFont;
-        PreviewNote.Text = _preview.GetProperty("IsCourseActive").GetBoolean() ? "현재 게임 미리보기" : "예시 미리보기";
-        PreviewNote.ToolTip = "편집기를 열 때의 값입니다. 비어 있는 항목에는 예시가 표시됩니다.";
+        PreviewNote.Text = _preview.GetProperty("IsCourseActive").GetBoolean() ? Ui.CurrentPreview : Ui.SamplePreview;
+        PreviewNote.ToolTip = Ui.PreviewHint;
 
         _fields = new()
         {
@@ -106,7 +106,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
         InspectorColumn.Width = new GridLength(compact ? 232 : 248);
         PresetName.MaxWidth = compact ? 86 : 138;
         if (_preview.GetProperty("IsCourseActive").GetBoolean())
-            PreviewNote.Text = compact ? "게임 미리보기" : "현재 게임 미리보기";
+            PreviewNote.Text = compact ? Ui.GamePreview : Ui.CurrentPreview;
         UndoLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         OpenTiles.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
         TileHeading.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
@@ -119,7 +119,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
     {
         TilePanel.Visibility = !_compact || open ? Visibility.Visible : Visibility.Collapsed;
         UpdateHelp();
-        OpenTiles.Content = open ? "요소 목록 닫기" : "＋ 요소 추가";
+        OpenTiles.Content = open ? Ui.CloseElements : Ui.OpenElements;
     }
 
     private void UpdateHelp()
@@ -150,17 +150,17 @@ internal sealed partial class CourseLayoutWindow : UserControl
             });
             var content = new StackPanel();
             content.Children.Add(header);
-            var imageTest = kind.Key == "course-source" && value.StartsWith("이미지 ", StringComparison.Ordinal);
-            content.Children.Add(ValueLabel(imageTest ? "이미지 테스트" : value));
+            var imageTest = kind.Key == "course-source" && value.StartsWith(Ui.ImagePrefix, StringComparison.Ordinal);
+            content.Children.Add(ValueLabel(imageTest ? Ui.ImageMode : value));
             var tile = new Button
             {
                 Tag = kind.Key,
                 Content = content,
                 ToolTip = kind.Key switch
                 {
-                    "course-note" => "서버나 영상 연결에 문제가 있거나 캡처 오류가 생길 때만 방송에 표시합니다.",
-                    "course-source" => $"현재 영상 소스 이름을 방송에 표시합니다.\n{value}",
-                    _ => $"{kind.Name} 추가\n{value}"
+                    "course-note" => Ui.WarningHint,
+                    "course-source" => Ui.SourceDescription(value),
+                    _ => Ui.Add(kind.Name) + "\n" + value
                 },
                 Margin = new Thickness(3),
                 Padding = new Thickness(7, 5, 7, 5),
@@ -168,7 +168,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
                 HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
             tile.SetResourceReference(BackgroundProperty, "PanelBrush");
-            System.Windows.Automation.AutomationProperties.SetName(tile, kind.Name + " 추가");
+            System.Windows.Automation.AutomationProperties.SetName(tile, Ui.Add(kind.Name));
             tile.Click += (_, _) => TryEdit(() => AddElement(kind.Key));
             Tiles.Children.Add(tile);
         }
@@ -191,9 +191,9 @@ internal sealed partial class CourseLayoutWindow : UserControl
         {
             var count = Elements.Count(item => item.Kind == key);
             badge.Text = count > 0 ? count.ToString() : "+";
-            System.Windows.Automation.AutomationProperties.SetHelpText(badge, $"배치한 요소 {count}개");
+            System.Windows.Automation.AutomationProperties.SetHelpText(badge, Ui.Placed(count));
             badge.Foreground = (System.Windows.Media.Brush)FindResource(count > 0 ? "TextBrush" : "LabelBrush");
-            badge.ToolTip = count > 0 ? $"배치한 요소 {count}개" : "요소 추가";
+            badge.ToolTip = count > 0 ? Ui.Placed(count) : Ui.AddElement;
             badge.FontWeight = count > 0 ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
@@ -221,14 +221,14 @@ internal sealed partial class CourseLayoutWindow : UserControl
         if (_fieldsPending) ApplyFields();
         if (!_resolutionPending) return;
         if (!int.TryParse(ResolutionWidth.Text, out var width) || !int.TryParse(ResolutionHeight.Text, out var height))
-            throw new ArgumentException("해상도에는 정수를 입력하세요.");
+            throw new ArgumentException(Ui.ResolutionNumber);
         SetResolution(width, height);
     }
 
     internal void SetResolution(int width, int height)
     {
         if (width is < 320 or > 7680 || height is < 180 or > 4320)
-            throw new ArgumentException("해상도는 320×180부터 7680×4320까지 설정할 수 있습니다.");
+            throw new ArgumentException(Ui.ResolutionRange);
         if (_fieldsPending) ApplyFields();
         SetCanvasSize(width, height);
         foreach (var item in Elements)
@@ -269,7 +269,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
     internal void AddElement(string kind)
     {
         CommitInputs();
-        if (Elements.Count >= 30) throw new InvalidOperationException("요소는 최대 30개까지 추가할 수 있습니다.");
+        if (Elements.Count >= 30) throw new InvalidOperationException(Ui.LimitReached);
         _ = Metric(kind);
         var item = new CourseOverlayElement { Kind = kind, AutoSize = true, FontPoints = 56 };
         CreateBox(item);
@@ -279,7 +279,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
         ShowTiles(false);
         Render();
         Surface.Focus();
-        if (!fits) ShowNotice("빈자리가 부족해 다른 요소 위에 추가했습니다. 위치나 크기를 조절하세요.");
+        if (!fits) ShowNotice(Ui.NoRoom);
     }
 
     // A free rectangle can slide up and left to an edge of the canvas or another box.
@@ -319,7 +319,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
         Elements.RemoveAt(index);
         _selected = Elements.Count == 0 ? null : Elements[Math.Min(index, Elements.Count - 1)].Id;
         Render();
-        ShowNotice($"‘{NameOf(item.Kind)}’ 요소를 삭제했습니다.", UndoLayout);
+        ShowNotice(Ui.ElementDeleted(NameOf(item.Kind)), UndoLayout);
     }
 
     internal bool SelectElement(string id)
@@ -397,7 +397,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
         double Read(string key) =>
             double.TryParse(_fields[key].Text, out var value) && double.IsFinite(value)
                 ? value
-                : throw new ArgumentException("위치와 크기에 숫자를 입력하세요.");
+                : throw new ArgumentException(Ui.InvalidPosition);
         var x = Read("X");
         var y = Read("Y");
         var width = Read("Width");
@@ -405,7 +405,7 @@ internal sealed partial class CourseLayoutWindow : UserControl
         var points = Read("FontPoints");
         if (x < 0 || y < 0 || width < 16 || height < 16 || x + width > Surface.Width ||
             y + height > Surface.Height || points < 1 || points > 600)
-            throw new ArgumentException("상자를 화면 안에 배치하고 글자 크기를 1~600pt로 입력하세요.");
+            throw new ArgumentException(Ui.InvalidBox);
         if (Math.Abs(item.Width - width) > .005 || Math.Abs(item.Height - height) > .005)
             item.AutoSize = false;
         item.X = x;
@@ -470,12 +470,12 @@ internal sealed partial class CourseLayoutWindow : UserControl
         RefreshUndo();
         if (ApplyButton.IsEnabled == dirty && ApplyStatus.Text.Length != 0) return;
         ApplyButton.IsEnabled = dirty;
-        ApplyStatus.Text = dirty ? "아직 방송에 반영되지 않음" : "변경 사항 없음";
+        ApplyStatus.Text = dirty ? Ui.Unapplied : Ui.Unchanged;
         ApplyStatus.SetResourceReference(ForegroundProperty, dirty ? "WarningBrush" : "LabelBrush");
     }
 
     internal bool MayClose() => !ApplyButton.IsEnabled ||
-        MessageBox.Show(Window.GetWindow(this), "방송에 적용하지 않은 변경 사항이 있습니다. 변경 사항을 버리고 나갈까요?", "배치 편집",
+        MessageBox.Show(Window.GetWindow(this), Ui.DiscardLayout, Ui.EditLayout,
             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     internal void ApplyAndClose()

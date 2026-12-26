@@ -24,8 +24,8 @@ internal sealed partial class CourseLayoutWindow
     {
         UndoEdit.IsEnabled = _history.Count > 0 || _undo != null || _fieldsPending || _resolutionPending;
         UndoEdit.ToolTip = _undo != null && _undo != UndoLayout
-            ? "프리셋 삭제 취소 (Ctrl+Z)"
-            : "실행 취소 (Ctrl+Z)";
+            ? Ui.UndoPreset
+            : Ui.UndoHint;
     }
 
     private void Undo()

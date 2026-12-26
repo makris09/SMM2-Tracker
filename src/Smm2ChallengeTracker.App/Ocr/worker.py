@@ -30,7 +30,7 @@ for line in sys.stdin:
             import numpy as np
             image = cv2.imdecode(np.fromfile(filename, dtype=np.uint8), cv2.IMREAD_COLOR)
             if image is None:
-                raise ValueError("이미지를 읽지 못했습니다.")
+                raise ValueError("image_decode_failed")
             for language in languages:
                 if language not in models:
                     models[language] = TextRecognition(model_name=model_names[language],

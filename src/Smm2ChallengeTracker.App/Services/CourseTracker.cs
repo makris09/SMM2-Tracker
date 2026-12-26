@@ -68,11 +68,11 @@ public sealed class CourseTracker
             if (!Data.IsEndless) return;
             ResetMapReview();
             if (!HasConfirmedClears)
-                MapWarning = "클리어 수를 확인하지 못했습니다. 다음 지도에서 다시 확인합니다.";
+                MapWarning = Ui.MapUnreadable;
             else if (result.Conflict)
-                MapWarning = "지도에서 읽은 숫자가 서로 달라 기존 값을 유지합니다.";
+                MapWarning = Ui.MapConflict;
             else
-                MapWarning = "지도 숫자를 읽을 수 없어 기존 값을 유지합니다.";
+                MapWarning = Ui.MapUnclear;
             return;
         }
         int value = result.Value.Value;
@@ -85,7 +85,7 @@ public sealed class CourseTracker
             // A repeated outlier, a decrease or a new run needs an operator.
             _gapCandidate = result.Both && delta is 2 or 3 ? value : null;
             SuggestedClears = value;
-            MapWarning = $"지도에서 {value}클을 읽었습니다. 방송에는 {Data.EndlessClears}클이 표시됩니다.";
+            MapWarning = Ui.MapConflictMessage(value, Data.EndlessClears);
             return;
         }
         Data.IsEndless = true;
@@ -109,7 +109,7 @@ public sealed class CourseTracker
     internal void SetEndlessClears(int value, DateTimeOffset at)
     {
         if (value is < 0 or > 999999)
-            throw new ArgumentOutOfRangeException(nameof(value), "0~999999 사이로 입력하세요.");
+            throw new ArgumentOutOfRangeException(nameof(value), Ui.NumberRange);
 
         _manualAt = at;
         ConfirmClears(value, at, "수동");

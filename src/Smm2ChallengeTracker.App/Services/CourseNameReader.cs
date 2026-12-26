@@ -45,7 +45,7 @@ internal sealed class CourseNameReader
         }
 
         if (!CourseVision.HasTextReader(settings))
-            throw new InvalidOperationException("맵 정보를 읽을 수 없습니다.");
+            throw new InvalidOperationException(Ui.ReadFailed);
         return await _ocr(frame, settings, token);
     }
 

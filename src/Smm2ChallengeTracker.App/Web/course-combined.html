@@ -33,7 +33,20 @@ addEventListener('message',event=>{
 });
 function send(frame){if(latest)frame.contentWindow.postMessage({type:'course-state',state:latest,connected},location.origin)}
 function renderLayout(data){
- latest=demo?{...data,Pending:false,Tracking:false,IsRunning:false,IsCourseActive:true,IsEndless:true,EndlessClearsKnown:true,EndlessClears:50,EndlessLives:9,Activity:'플레이 중',Source:'예시 캡처보드',Error:'',Course:{Id:'demo',Title:'맵 제목 미리보기',Code:'ABC-123-XYZ',Creator:'Mario',Deaths:8,Lives:9,ElapsedSeconds:754,Attempt:1,Mode:'어마챌'}}:data;
+ const english = data.DisplayLanguage === 'en';
+ const lang = english ? 'en' : 'ko';
+ if (document.documentElement.lang !== lang) {
+  document.documentElement.lang = lang;
+  document.title = english ? 'SMM2 combined overlay' : 'SMM2 통합 오버레이';
+  stage.ariaLabel = document.title;
+ }
+ latest = demo ? {
+  ...data, Pending:false, Tracking:false, IsRunning:false, IsCourseActive:true,
+  IsEndless:true, EndlessClearsKnown:true, EndlessClears:50, EndlessLives:9,
+  Activity:english ? 'Playing' : '플레이 중', Source:english ? 'Sample capture card' : '예시 캡처보드', Error:'',
+  Course:{Id:'demo', Title:english ? 'Sample course title' : '맵 제목 미리보기', Code:'ABC-123-XYZ',
+          Creator:'Mario', Deaths:8, Lives:9, ElapsedSeconds:754, Attempt:1, Mode:'어마챌'}
+ } : data;
  canvasWidth=Math.max(320,Math.min(7680,Number(data.OverlayWidth)||1920));canvasHeight=Math.max(180,Math.min(4320,Number(data.OverlayHeight)||1080));resize();
  connected=true;const seen=new Set();
  for(const item of (data.OverlayLayout||[]).slice(0,30)){

@@ -31,8 +31,8 @@ internal sealed partial class CourseLayoutWindow
             try { service.SetOverlayLayout(Elements, Width, Height, Font); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw new InvalidOperationException("배치를 적용하지 못했습니다. " +
-                    MainWindow.SaveFailureHint(ex, "기록 파일"), ex);
+                throw new InvalidOperationException(Ui.ApplyFailed +
+                    MainWindow.SaveFailureHint(ex, Ui.HistoryFile), ex);
             }
         }
     }
@@ -48,7 +48,7 @@ internal sealed partial class CourseLayoutWindow
         if (!File.Exists(PresetPath)) return new();
         var presets = JsonSerializer.Deserialize<SortedDictionary<string, LayoutPreset>>(File.ReadAllText(PresetPath));
         if (presets == null || presets.Values.Any(p => p?.Elements == null))
-            throw new InvalidDataException("프리셋 파일을 읽지 못했습니다.");
+            throw new InvalidDataException(Ui.PresetReadFailed);
         return presets;
     }
 
@@ -62,8 +62,8 @@ internal sealed partial class CourseLayoutWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidOperationException("프리셋을 저장하지 못했습니다.\n" +
-                MainWindow.SaveFailureHint(ex, "프리셋 파일"), ex);
+            throw new InvalidOperationException(Ui.PresetSaveFailed +
+                MainWindow.SaveFailureHint(ex, Ui.PresetFile), ex);
         }
     }
 
@@ -104,25 +104,25 @@ internal sealed partial class CourseLayoutWindow
     private void UpdateSaveAction()
     {
         var exists = _menuPresets.ContainsKey(NewPresetName.Text.Trim());
-        SavePreset.Content = exists ? "덮어쓰기" : "저장";
+        SavePreset.Content = exists ? Ui.Overwrite : Ui.Save;
         SavePreset.ToolTip = exists
-            ? "확인 후 같은 이름의 프리셋을 바꿉니다. 방송 배치는 바뀌지 않습니다."
-            : "새 프리셋으로 저장합니다. 방송 배치는 바뀌지 않습니다.";
+            ? Ui.OverwriteHint
+            : Ui.SaveHint;
     }
 
     private void SetPresetName(string? name)
     {
         _preset = name;
-        PresetName.Text = name ?? "선택 안 함";
+        PresetName.Text = name ?? Ui.NoneSelected;
         PresetName.ToolTip = name;
     }
 
     internal static string EditorError(Exception error) => error switch
     {
-        JsonException or InvalidDataException => "프리셋 파일을 읽지 못했습니다. 파일 형식을 확인해 주세요.",
-        IOException or UnauthorizedAccessException => MainWindow.SaveFailureHint(error, "프리셋 파일"),
+        JsonException or InvalidDataException => Ui.PresetInvalid,
+        IOException or UnauthorizedAccessException => MainWindow.SaveFailureHint(error, Ui.PresetFile),
         ArgumentException or InvalidOperationException => error.Message,
-        _ => $"배치를 처리하지 못했습니다. (오류 코드 0x{error.HResult:X8})"
+        _ => Ui.LayoutError(error.HResult)
     };
 
     private void FindCurrentPreset()
@@ -141,17 +141,17 @@ internal sealed partial class CourseLayoutWindow
         _menuPresets = ReadPresets();
         PresetRows.Children.Clear();
         if (_menuPresets.Count == 0)
-            PresetRows.Children.Add(ValueLabel("저장한 프리셋이 없습니다."));
+            PresetRows.Children.Add(ValueLabel(Ui.NoPresets));
         foreach (var (name, preset) in _menuPresets)
         {
             var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
             var remove = new Button
             {
-                Content = "\uE74D", ToolTip = "프리셋 삭제", VerticalAlignment = VerticalAlignment.Center
+                Content = "\uE74D", ToolTip = Ui.DeletePreset, VerticalAlignment = VerticalAlignment.Center
             };
             remove.SetResourceReference(StyleProperty, "EditorIcon");
             remove.SetResourceReference(ForegroundProperty, "DangerBrush");
-            System.Windows.Automation.AutomationProperties.SetName(remove, name + " 프리셋 삭제");
+            System.Windows.Automation.AutomationProperties.SetName(remove, Ui.RemovePreset(name));
             remove.Click += (_, _) => TryPreset(() => DeletePreset(name));
             DockPanel.SetDock(remove, Dock.Right);
             row.Children.Add(remove);
@@ -162,7 +162,7 @@ internal sealed partial class CourseLayoutWindow
             {
                 var state = new TextBlock
                 {
-                    Text = applied ? "적용 중" : "편집 중",
+                    Text = applied ? Ui.OnAir : Ui.Editing,
                     FontSize = 12,
                     Margin = new Thickness(6, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center
@@ -173,14 +173,14 @@ internal sealed partial class CourseLayoutWindow
             }
             header.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
             details.Children.Add(header);
-            details.Children.Add(ValueLabel($"{preset.Width} × {preset.Height}, 요소 {preset.Elements.Count}개, {OverlayFonts.Resolve(preset.Font)}"));
+            details.Children.Add(ValueLabel($"{preset.Width} × {preset.Height}, {Ui.PresetDetails(preset.Elements.Count)}, {OverlayFonts.Resolve(preset.Font)}"));
             var load = new Button
             {
                 Content = details, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 7, 10, 7),
-                ToolTip = name + " 불러오기"
+                ToolTip = Ui.Load(name)
             };
-            System.Windows.Automation.AutomationProperties.SetName(load, name + " 프리셋 불러오기");
+            System.Windows.Automation.AutomationProperties.SetName(load, Ui.LoadPreset(name));
             load.Click += (_, _) => TryPreset(() => LoadNamedPreset(name));
             row.Children.Add(load);
             PresetRows.Children.Add(row);
@@ -209,29 +209,29 @@ internal sealed partial class CourseLayoutWindow
     }
 
     private bool Confirm(string message) =>
-        MessageBox.Show(Window.GetWindow(this), message, "배치 프리셋", MessageBoxButton.YesNo,
+        MessageBox.Show(Window.GetWindow(this), message, Ui.LayoutPresets, MessageBoxButton.YesNo,
             MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     internal void SaveNamedPreset(string name)
     {
         name = name.Trim();
-        if (name.Length is 0 or > 64) throw new ArgumentException("프리셋 이름을 1~64자로 입력하세요.");
+        if (name.Length is 0 or > 64) throw new ArgumentException(Ui.PresetNameLength);
         CommitInputs();
         var presets = ReadPresets();
-        if (presets.ContainsKey(name) && !Confirm($"‘{name}’ 프리셋을 덮어쓸까요?")) return;
+        if (presets.ContainsKey(name) && !Confirm(Ui.ConfirmOverwrite(name))) return;
         presets[name] = new((int)Surface.Width, (int)Surface.Height, Elements, _font);
         WritePresets(presets);
         SetPresetName(name);
         if (_current != null) _current = _current with { Preset = name };
         ClosePresets();
-        ShowNotice($"‘{name}’ 프리셋을 저장했습니다.");
+        ShowNotice(Ui.SavedPreset(name));
     }
 
     private void DeletePreset(string name)
     {
         var presets = ReadPresets();
-        if (!presets.Remove(name, out var removed)) throw new ArgumentException("프리셋을 찾지 못했습니다.");
-        if (!Confirm($"‘{name}’ 프리셋을 삭제할까요? 사용 중인 배치는 유지됩니다.")) return;
+        if (!presets.Remove(name, out var removed)) throw new ArgumentException(Ui.PresetMissing);
+        if (!Confirm(Ui.ConfirmDelete(name))) return;
         WritePresets(presets);
         var previous = _preset;
         if (previous == name)
@@ -242,10 +242,10 @@ internal sealed partial class CourseLayoutWindow
         for (var i = 0; i < _history.Count; i++)
             if (_history[i].Preset == name) _history[i] = _history[i] with { Preset = null };
         ClosePresets();
-        ShowNotice($"‘{name}’ 프리셋을 삭제했습니다.", () =>
+        ShowNotice(Ui.DeletedPreset(name), () =>
         {
             var latest = ReadPresets();
-            if (!latest.TryAdd(name, removed)) throw new ArgumentException("같은 이름의 프리셋이 있습니다.");
+            if (!latest.TryAdd(name, removed)) throw new ArgumentException(Ui.PresetExists);
             WritePresets(latest);
             SetPresetName(previous);
             if (_current != null) _current = _current with { Preset = previous };
@@ -255,13 +255,13 @@ internal sealed partial class CourseLayoutWindow
     internal void LoadNamedPreset(string name)
     {
         CommitInputs();
-        if (!ReadPresets().TryGetValue(name, out var preset)) throw new ArgumentException("프리셋을 찾지 못했습니다.");
+        if (!ReadPresets().TryGetValue(name, out var preset)) throw new ArgumentException(Ui.PresetMissing);
         CourseTrackingService.ValidateLayout(preset.Elements, preset.Width, preset.Height);
         var before = Signature();
         Restore(preset, name, preset.Elements.LastOrDefault()?.Id);
         ClosePresets();
         Surface.Focus();
-        ShowNotice($"‘{name}’ 프리셋을 불러왔습니다.", before != Signature() ? UndoLayout : null);
+        ShowNotice(Ui.LoadedPreset(name), before != Signature() ? UndoLayout : null);
     }
 
     private void Restore(LayoutPreset preset, string? name, string? selected)

@@ -186,6 +186,14 @@ let state={Tracking:false,IsRunning:false,IsCourseActive:true,Pending:false,IsEn
  for(const f of page.frames().filter(f=>f.parentFrame()))await f.evaluate(()=>document.fonts.ready);
  await page.waitForTimeout(550);
  await page.screenshot({path:path.join(out,'korean-counter-preview.png')});
+ state = {...state, DisplayLanguage:'en'};
+ await frameFor('clears1').locator('#value').filter({hasText:'50 clears'}).waitFor();
+ await frameFor('attempt0').locator('#value').filter({hasText:'Run 2'}).waitFor();
+ assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+ checks.englishUnitsWithoutReload = true;
+ state = {...state, DisplayLanguage:'ko'};
+ await frameFor('clears1').locator('#value').filter({hasText:'50클'}).waitFor();
+ checks.koreanUnitsRestored = true;
  await page.setViewportSize({width:1440,height:720});
  const kinds=['code','time','clears','deaths','title','creator','status','mode','attempt','lives','note','source'];
  state={...state,OverlayWidth:1440,OverlayHeight:720,EndlessLives:17,Error:'영상 연결 확인',

@@ -47,7 +47,7 @@ public partial class EndlessGraph : UserControl
             int max = int.MaxValue;
             if (!int.TryParse(Low.Text, out int min) || min < 0 ||
                 (!string.IsNullOrWhiteSpace(High.Text) && !int.TryParse(High.Text, out max)) || max < min)
-                error = "클리어 구간을 확인하세요.";
+                error = Ui.InvalidRange;
             from = min;
             to = max;
         }
@@ -55,26 +55,26 @@ public partial class EndlessGraph : UserControl
         {
             var start = From.SelectedDate;
             var end = Until.SelectedDate;
-            if (start > end) error = "종료일이 시작일보다 빠릅니다.";
+            if (start > end) error = Ui.InvalidDates;
             if (start.HasValue) from = new DateTimeOffset(start.Value.Date).ToUnixTimeMilliseconds();
             if (end.HasValue && end.Value.Date < DateTime.MaxValue.Date)
                 to = new DateTimeOffset(end.Value.Date.AddDays(1)).ToUnixTimeMilliseconds() - 1;
         }
         _shown.Clear();
         if (error == null) SelectRange(points, from, to);
-        Empty.Text = error ?? "선택한 범위에 목숨 기록이 없습니다.";
+        Empty.Text = error ?? Ui.NoLives;
         Empty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Summary.Children.Clear();
         SummaryText = "";
-        Metric("목숨 기록", $"{_shown.Count(s => !s.Boundary):N0}건");
+        Metric(Ui.LivesSamples, Ui.Samples(_shown.Count(s => !s.Boundary)));
         if (_shown.Count > 0)
         {
             var last = _shown[^1].Point.Lives;
             var change = last - _shown[0].Point.Lives;
-            Metric("최저", _shown.Min(s => s.Point.Lives).ToString());
-            Metric("최고", _shown.Max(s => s.Point.Lives).ToString());
-            Metric("마지막", last.ToString());
-            Metric("변화", change.ToString("+0;-0;0"), change switch
+            Metric(Ui.Low, _shown.Min(s => s.Point.Lives).ToString());
+            Metric(Ui.High, _shown.Max(s => s.Point.Lives).ToString());
+            Metric(Ui.Last, last.ToString());
+            Metric(Ui.Change, change.ToString("+0;-0;0"), change switch
             {
                 > 0 => "SuccessBrush",
                 < 0 => "DangerBrush",
@@ -155,7 +155,7 @@ public partial class EndlessGraph : UserControl
             Canvas.SetTop(label, y);
             Plot.Children.Add(label);
         }
-        Label("목숨", 0, 0);
+        Label(Ui.Lives, 0, 0);
         for (int i = 0; i <= 4; i++)
         {
             double y = top + h * (1 - i / 4.0);
@@ -166,7 +166,7 @@ public partial class EndlessGraph : UserControl
             });
             Label((max*i/4).ToString(), 2, y-8);
         }
-        string Tick(double x) => _byClear ? $"{x:0}클" :
+        string Tick(double x) => _byClear ? Ui.ClearNumber($"{x:0}") :
             DateTimeOffset.FromUnixTimeMilliseconds((long)x).ToLocalTime().ToString("MM-dd HH:mm");
 
         Label(Tick(lo), hi > lo ? 30 : 20 + w / 2, top + h + 12);
@@ -189,14 +189,14 @@ public partial class EndlessGraph : UserControl
             if (line.Points.Count > 0) line.Points.Add(new Point(x, line.Points[^1].Y));
             line.Points.Add(new Point(x, y));
 
-            var time = sample.Boundary ? "앞선 기록에서 이어진 목숨" : p.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-            var clears = p.Clears.HasValue ? p.Clears + "클" : "클리어 미확인";
+            var time = sample.Boundary ? Ui.Boundary : p.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+            var clears = p.Clears.HasValue ? Ui.Clears(p.Clears.Value.ToString()) : Ui.UnknownClears;
             var dot = new Ellipse
             {
                 Width = 6,
                 Height = 6,
                 Fill = ink,
-                ToolTip = $"{time}\n목숨 {p.Lives}, {clears}"
+                ToolTip = $"{time}\n{Ui.Lives} {p.Lives}, {clears}"
             };
             Canvas.SetLeft(dot, x - 3);
             Canvas.SetTop(dot, y - 3);

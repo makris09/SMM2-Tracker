@@ -109,7 +109,7 @@ public sealed class OverlayServer : IDisposable
     private static ResponseData Font(string asset, string type)
     {
         using var font = typeof(OverlayServer).Assembly.GetManifestResourceStream("Smm2ChallengeTracker.App.Assets." + asset)
-            ?? throw new InvalidOperationException("오버레이 글꼴이 없습니다.");
+            ?? throw new InvalidOperationException(Ui.MissingFont);
         using var bytes = new MemoryStream();
         font.CopyTo(bytes);
         return new ResponseData(200, bytes.ToArray(), type, "private, max-age=86400");
@@ -128,7 +128,7 @@ public sealed class OverlayServer : IDisposable
     {
         var resourceName = $"Smm2ChallengeTracker.App.Web.{fileName}";
         using var stream = typeof(OverlayServer).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"웹 리소스를 찾을 수 없습니다: {resourceName}");
+            ?? throw new InvalidOperationException(Ui.MissingResource(resourceName));
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
     }

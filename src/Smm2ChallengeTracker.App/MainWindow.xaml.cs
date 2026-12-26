@@ -35,10 +35,13 @@ public partial class MainWindow : Window
 
     internal MainWindow(bool useTestPort, IObsPasswordStore passwords)
     {
+        var settings = LoadOptions(out bool invalid);
+        Ui.Initialize(settings.DisplayLanguage);
         InitializeComponent();
+        if (invalid) CourseActionStatus.Text = Ui.InvalidSettings;
         SizeChanged += ResizeNavigation;
         _passwords = passwords;
-        InitializeCourseTracking(isolated: useTestPort);
+        InitializeCourseTracking(settings, isolated: useTestPort);
         BindObsPasswords();
         int port = 3892;
         var oldSettings = Path.Combine(App.DataDirectory, "state.json");

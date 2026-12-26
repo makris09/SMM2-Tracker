@@ -51,6 +51,25 @@ async function main() {
     assert.equal(h.nodes.demo.hidden, true);
     checks[key + ':liveWithoutObjectHasOwn'] = true;
   }
+  const en = { ...base(), DisplayLanguage: 'en', Activity: 'Playing' };
+  const localized = { ...expected, 'course-clears': '51 clears', 'course-status': 'Playing',
+    'course-mode': 'Endless', 'course-attempt': 'Run 2' };
+  for (const [key, value] of Object.entries(localized)) {
+    const h = await harness(key);
+    h.setData(en);
+    await h.poll();
+    assert.equal(String(h.nodes.value.textContent), String(value), key);
+    h.setData(base());
+    await h.poll();
+    assert.equal(String(h.nodes.value.textContent), String(expected[key]), key);
+    checks[key + ':languageSwitch'] = true;
+  }
+  const single = await harness('course-clears');
+  single.setData({ ...en, EndlessClears: 1 });
+  await single.poll();
+  assert.equal(single.nodes.value.textContent, '1 clear');
+  checks.singularClear = true;
+
   const longRun = await harness('course-time');
   const longState = base();
   longState.Course.ElapsedSeconds = 90061;

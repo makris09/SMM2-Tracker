@@ -27,6 +27,20 @@ public partial class MainWindow
         var checks = new Dictionary<string, bool>();
         void Check(string name, bool result)
         { checks[name] = result; if (!result) throw new InvalidOperationException(name); }
+        string Expected(string korean, string english) => Ui.English ? english : korean;
+        var ko = System.Globalization.CultureInfo.GetCultureInfo("ko-KR");
+        var en = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        var comma = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        Check("captureIntervalUsesRegionalDecimal", TryInterval("0,5", comma, out var local) && local == 0.5);
+        Check("captureIntervalAcceptsPreset", TryInterval("0.5", comma, out var presetSeconds) && presetSeconds == 0.5);
+        Check("languageFollowsWindows", !Ui.UseEnglish("system", ko) && Ui.UseEnglish("system", en) &&
+            Ui.UseEnglish(null, System.Globalization.CultureInfo.GetCultureInfo("ja-JP")));
+        Check("languageOverridesWindows", Ui.UseEnglish("en", ko) && !Ui.UseEnglish("ko", en));
+        Check("unknownLanguageUsesWindows", !Ui.UseEnglish("invalid", ko));
+        Check("displayLanguageLoaded", Ui.English == Ui.UseEnglish(CourseOptions().DisplayLanguage,
+            System.Globalization.CultureInfo.CurrentUICulture));
+        Check("localizedOverlay", JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot())
+            .GetProperty("DisplayLanguage").GetString() == (Ui.English ? "en" : "ko"));
         var presetPath = Path.Combine(App.DataDirectory, "overlay-presets.json");
         if (!File.Exists(presetPath))
         {
@@ -127,10 +141,10 @@ public partial class MainWindow
         HistoryHost.Content = history; UpdateLayout();
         Check("latestFirstTen", history.Records.Items.Count == 10 && ((PlayHistoryWindow.Row)history.Records.Items[0]).Attempt == 15);
         Check("historySearchAndMemoHint", history.SearchHint.IsVisible &&
-            history.MemoTarget.Text.Contains("기록을 선택") && !history.Memo.IsEnabled);
+            history.MemoTarget.Text.Contains(Expected("기록을 선택", "Select a run")) && !history.Memo.IsEnabled);
         Check("noRowNoCopy", !history.CopyHistoryCode.IsEnabled);
-        Check("legacyExitNameInBothTables", Models.CourseRun.ResultLabel("코스 나감") == "나감" &&
-            Models.CourseRun.ResultLabel("맵 나감") == "나감");
+        Check("legacyExitNameInBothTables", Models.CourseRun.ResultLabel("코스 나감") == Expected("나감", "Left") &&
+            Models.CourseRun.ResultLabel("맵 나감") == Expected("나감", "Left"));
         history.ClearedOnly.IsChecked = true;
         Check("clearChipFilters", history.Records.Items.Count == 5);
         history.EndlessOnly.IsChecked = true;
@@ -147,7 +161,7 @@ public partial class MainWindow
         Check("lastPageFive", history.Records.Items.Count == 5 && ((PlayHistoryWindow.Row)history.Records.Items[0]).Attempt == 5);
         history.Records.SelectedIndex = 0;
         Check("memoIdentifiesRun", history.MemoTarget.Text.Contains("맵 5") &&
-            history.MemoTarget.Text.Contains("5회차") && history.Memo.IsEnabled);
+            history.MemoTarget.Text.Contains(Expected("5회차", "Run 5")) && history.Memo.IsEnabled);
         history.Memo.Text = "저장 테스트";
         history.Records.SelectedIndex = 1;
         bool NoteSaved(string note, int attempt) => new Services.CourseTrackingService(fixturePath)
@@ -158,10 +172,10 @@ public partial class MainWindow
         history.Query.Text = "저장 테스트";
         Check("searchKeepsUnsavedMemo", NoteSaved("검색 전에 쓴 메모", 4));
         Check("searchFindsNoteAndHidesHint", history.Records.Items.Count == 1 && !history.SearchHint.IsVisible);
-        history.Query.Text = "클리어";
+        history.Query.Text = Expected("클리어", "Cleared");
         Check("clearResultsAreSearchable", history.Records.Items.Count == 5 &&
-            history.Records.Items.OfType<PlayHistoryWindow.Row>().All(row => row.Result == "클리어"));
-        history.Query.Text = "어마챌";
+            history.Records.Items.OfType<PlayHistoryWindow.Row>().All(row => row.Result == Expected("클리어", "Cleared")));
+        history.Query.Text = Expected("어마챌", "Endless");
         Check("legacyModeSearch", history.Records.Items.Count == 1);
         history.Query.Text = "123456789";
         Check("compactCodeSearch", history.Records.Items.Count == 2);
@@ -195,17 +209,17 @@ public partial class MainWindow
         var graph = new EndlessGraph(service); GraphHost.Content = graph;
         Check("graphMigratesOnlyLifeChanges", service.ReadLifePoints().Count == 2);
         graph.RangeMode.SelectedIndex = 1; graph.Low.Text = "1"; graph.High.Text = "2"; graph.Refresh();
-        Check("graphClearRange", graph.SummaryText.Contains("1건"));
+        Check("graphClearRange", graph.SummaryText.Contains(Expected("1건", "Samples 1")));
         graph.High.Text = "1"; graph.Refresh();
-        Check("graphCarriesLifeAcrossClearBoundary", graph.SummaryText.Contains("0건") && graph.Empty.Visibility == Visibility.Collapsed);
+        Check("graphCarriesLifeAcrossClearBoundary", graph.SummaryText.Contains(Expected("0건", "Samples 0")) && graph.Empty.Visibility == Visibility.Collapsed);
         graph.RangeMode.SelectedIndex = 0; graph.From.SelectedDate = DateTime.Today.AddDays(1); graph.Until.SelectedDate = DateTime.Today.AddDays(2); graph.Refresh();
-        Check("graphPeriodFilter", graph.SummaryText.Contains("0건"));
+        Check("graphPeriodFilter", graph.SummaryText.Contains(Expected("0건", "Samples 0")));
         graph.From.SelectedDate = DateTime.Today.AddDays(-1);
         graph.Refresh();
-        Check("graphShowsRangeAndFinalLives", graph.SummaryText.Contains("최저 14") &&
-            graph.SummaryText.Contains("최고 15") && graph.SummaryText.Contains("마지막 14"));
+        Check("graphShowsRangeAndFinalLives", graph.SummaryText.Contains(Expected("최저 14", "Low 14")) &&
+            graph.SummaryText.Contains(Expected("최고 15", "High 15")) && graph.SummaryText.Contains(Expected("마지막 14", "Last 14")));
         Capture(this, "endless-graph");
-        Check("lifeTrendShowsNetChange", graph.SummaryText.Contains("변화 -1"));
+        Check("lifeTrendShowsNetChange", graph.SummaryText.Contains(Expected("변화 -1", "Change -1")));
         var dateField = (TextBox)graph.From.Template.FindName("PART_TextBox", graph.From);
         var calendar = (Button)graph.From.Template.FindName("PART_Button", graph.From);
         Check("dateAndCalendarAreAligned", Math.Abs(dateField.ActualHeight - calendar.ActualHeight) <= 2 &&
@@ -215,10 +229,10 @@ public partial class MainWindow
         graph.From.IsDropDownOpen = false;
         graph.Until.SelectedDate = DateTime.Today.AddDays(-2);
         graph.Refresh();
-        Check("invalidDateRangeExplained", graph.Empty.IsVisible && graph.Empty.Text.Contains("종료일"));
+        Check("invalidDateRangeExplained", graph.Empty.IsVisible && graph.Empty.Text.Contains(Expected("종료일", "end date")));
         GraphHost.Content = _graph;
         Game_Click(this,new RoutedEventArgs()); UpdateLayout();
-        Check("captureToggleStartsInStartState", CaptureLabel.Text == "캡처 시작" && CaptureIcon.Text == "\uE768" && CaptureStatus.Text.Contains("대기"));
+        Check("captureToggleStartsInStartState", CaptureLabel.Text == Expected("캡처 시작", "Start capture") && CaptureIcon.Text == "\uE768" && CaptureStatus.Text.Contains(Expected("대기", "Idle")));
         Check("waitingIsNotStopped", !StoppedNotice.IsVisible);
         Capture(this, "tracking-tab");
         Check("noCopyForUnknownCourse", !CopyCodeButton.IsVisible);
@@ -228,36 +242,36 @@ public partial class MainWindow
         preview["Course"] = JsonSerializer.SerializeToNode(previewRun);
         preview["RecentRuns"] = JsonSerializer.SerializeToNode(new[] { previewRun, new Models.CourseRun { Code = "123-456-789", Title = "시계탑의 비밀", Attempt = 1, Deaths = 2, ElapsedSeconds = 472, ClearedAt = DateTimeOffset.Now } });
         preview["Tracking"] = true; preview["IsCourseActive"] = true;
-        preview["Source"] = "캡처보드"; preview["Detected"] = "플레이 중";
+        preview["Source"] = "캡처보드"; preview["Detected"] = "Playing";
         var readingRun = previewRun.Copy();
         readingRun.Title = readingRun.Creator = "";
         readingRun.NamesPending = true;
         preview["Course"] = JsonSerializer.SerializeToNode(readingRun);
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
-        Check("dashboardWaitingForNames", CourseLiveTitle.Text == "제목 확인 중…" &&
-            CourseCreator.Text == "제작자 확인 중…" && CourseCode.Text == previewRun.Code);
+        Check("dashboardWaitingForNames", CourseLiveTitle.Text == Expected("제목 확인 중…", "Checking title…") &&
+            CourseCreator.Text == Expected("제작자 확인 중…", "Checking maker…") && CourseCode.Text == previewRun.Code);
         readingRun.NamesPending = false;
         preview["Course"] = JsonSerializer.SerializeToNode(readingRun);
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
-        Check("dashboardNamesUnavailable", CourseLiveTitle.Text == "제목 미확인" && CourseCreator.Text == "제작자 미확인");
+        Check("dashboardNamesUnavailable", CourseLiveTitle.Text == Expected("제목 미확인", "Title unavailable") && CourseCreator.Text == Expected("제작자 미확인", "Maker unavailable"));
         preview["Course"] = JsonSerializer.SerializeToNode(previewRun);
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         Check("activeDashboardFields", CourseLiveTitle.Text == previewRun.Title && CourseCode.Text == previewRun.Code &&
             CourseCreator.Text.Contains(previewRun.Creator) && CourseTime.Text == "00:12:34" && CourseAttempt.Text == "2" && CourseDeaths.Text == "3" &&
-            CourseHistoryList.Items.Count == 1 && CaptureLabel.Text == "캡처 중지");
+            CourseHistoryList.Items.Count == 1 && CaptureLabel.Text == Expected("캡처 중지", "Stop capture"));
         Capture(this, "tracking-dashboard-active");
         Check("capturingIsNotStopped", !StoppedNotice.IsVisible);
         preview["IsRunning"] = false; preview["Detected"] = "PauseMenu";
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         UpdateLayout();
-        Check("gamePauseIsNotStopped", !StoppedNotice.IsVisible && CourseLiveHealth.Text.Contains("일시 정지"));
+        Check("gamePauseIsNotStopped", !StoppedNotice.IsVisible && CourseLiveHealth.Text.Contains(Expected("일시 정지", "Paused")));
         preview["Tracking"] = false;
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         UpdateLayout();
-        Check("stoppedScoreboardSaysSo", StoppedNotice.IsVisible && StoppedText.Text == "캡처 중지됨" && CaptureStatus.Text.Contains("중지됨") &&
+        Check("stoppedScoreboardSaysSo", StoppedNotice.IsVisible && StoppedText.Text == Expected("캡처 중지됨", "Capture stopped") && CaptureStatus.Text.Contains(Expected("중지됨", "stopped")) &&
             CourseTime.Text == "00:12:34" && CourseDeaths.Text == "3");
         Capture(this, "dashboard-stopped");
-        preview["Tracking"] = true; preview["IsRunning"] = true; preview["Detected"] = "플레이 중";
+        preview["Tracking"] = true; preview["IsRunning"] = true; preview["Detected"] = "Playing";
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
         UpdateLayout();
         Check("resumeClearsStopped", !StoppedNotice.IsVisible && StoppedText.Text == "");
@@ -274,9 +288,9 @@ public partial class MainWindow
         preview["EndlessLives"] = 13;
         preview["Detected"] = "Playing";
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: true);
-        Check("localizedSignalAndMap", DescribeSignal("Playing") == "플레이 중" &&
-            CourseLiveHealth.Text.Contains("초 간격") && !CourseLiveHealth.Text.Contains("Playing") &&
-            CourseMode.Text == "어마챌" && CourseLives.Text == "13" && LivesStat.IsVisible && CourseClears.Text == "508클");
+        Check("localizedSignalAndMap", DescribeSignal("Playing") == Expected("플레이 중", "Playing") &&
+            CourseLiveHealth.Text.Contains(Expected("초 간격", "every ")) && !CourseLiveHealth.Text.Contains("Playing") &&
+            CourseMode.Text == Expected("어마챌", "Endless") && CourseLives.Text == "13" && LivesStat.IsVisible && CourseClears.Text == Expected("508클", "508"));
         var simulated = new Services.CourseTracker();
         var seen = DateTimeOffset.UtcNow;
         simulated.ObserveMap(new(seen, 508, Both: true), seen);
@@ -284,9 +298,9 @@ public partial class MainWindow
         var review = (simulated.MapWarning, simulated.SuggestedClears);
         RenderMapReview(review);
         Capture(this, "tracking-map-warning");
-        Check("mapNoticeVisible", MapNotice.IsVisible && MapNoticeText.Text.Contains("508클"));
+        Check("mapNoticeVisible", MapNotice.IsVisible && MapNoticeText.Text.Contains(Expected("508클", "508")));
         Check("inlineReviewUsesBothValues", QuickKeep.IsVisible && QuickApply.IsVisible &&
-            QuickKeep.Content.ToString() == "508클 유지" && QuickApply.Content.ToString() == "512클로 정정" &&
+            QuickKeep.Content.ToString() == Expected("508클 유지", "Keep 508") && QuickApply.Content.ToString() == Expected("512클로 정정", "Use 512") &&
             (int?)QuickKeep.Tag == 512 && (int?)QuickApply.Tag == 512);
         ReviewMap_Click(this, new RoutedEventArgs());
         Check("mapReviewNavigatesToCorrection", CourseClearsInput.IsVisible && ApplyMapButton.IsVisible &&
@@ -307,10 +321,20 @@ public partial class MainWindow
         Check("compactBrandFits", AppName.Text == "SMM2" && AppName.IsVisible &&
             AppName.ActualWidth > 0 && AppName.ActualWidth + 4 <= Brand.ActualWidth);
         Check("compactIconsKeepNamesAndCapture", Navigation.Width == 64 && CompactCapture.IsVisible &&
-            !SidebarDetails.IsVisible && GameButton.ToolTip?.ToString() == "게임 정보" && SidebarCaptureButton.IsVisible);
+            !SidebarDetails.IsVisible && GameButton.ToolTip?.ToString() == Expected("게임 정보", "Dashboard") && SidebarCaptureButton.IsVisible);
+        Check("languageLabelMatchesUi", System.Windows.Automation.AutomationProperties.GetName(DisplayLanguageInput)
+            == Expected("언어", "Language"));
         var languages = CourseLanguagesInput.Text;
         Check("wizulStartsOnForNewSettings", UseWizulInput.IsChecked == true && CourseOptions().UseWizul);
         var oldOptions = ReadSavedOptions("""{"Languages":"eng","CaptureIntervalMs":250}""");
+        Check("legacySettingsFollowWindows", oldOptions.DisplayLanguage == "system");
+        var initialLanguage = CourseOptions().DisplayLanguage;
+        DisplayLanguageInput.SelectedValue = Ui.English ? "ko" : "en";
+        Check("displayLanguageSavedWithoutChangingOcr", StoredOptions().Languages == languages &&
+            StoredOptions().DisplayLanguage == (Ui.English ? "ko" : "en"));
+        Check("languageChangeExplainsRestart", CourseActionStatus.Text.Contains(Expected("다시 열면", "Restart")));
+        DisplayLanguageInput.SelectedValue = initialLanguage;
+        Check("displayLanguageRestored", StoredOptions().DisplayLanguage == initialLanguage);
         Check("wizulEnabledOnUpgrade", oldOptions.UseWizul && oldOptions.Languages == "eng" &&
             oldOptions.CaptureIntervalMs == 250);
         Check("wizulKeepsExplicitChoices", !ReadSavedOptions("""{"UseWizul":false}""").UseWizul &&
@@ -334,11 +358,11 @@ public partial class MainWindow
         Models.CourseConnectionSettings StoredOptions() => JsonSerializer.Deserialize<Models.CourseConnectionSettings>(
             File.ReadAllText(CourseOptionsPath))!;
         Check("failedImageSwitchNeverReportsSuccess", CourseActionStatus.Text == "" &&
-            SaveAlert.IsVisible && SaveAlertText.Text.Contains("캡처 간격") && StoredOptions().ImagePath == "test-image.png");
+            SaveAlert.IsVisible && SaveAlertText.Text.Contains(Expected("캡처 간격", "capture interval")) && StoredOptions().ImagePath == "test-image.png");
         History_Click(this, new RoutedEventArgs());
         Check("settingsErrorVisibleOnHistory", HistoryHost.IsVisible && SaveAlert.IsVisible &&
-            SaveAlertText.Text.Contains("설정을 저장하지 못했습니다"));
-        Check("invalidSettingOffersCorrection", FixSetting.IsVisible && (string)FixSetting.Content == "설정 열기" &&
+            SaveAlertText.Text.Contains(Expected("설정을 저장하지 못했습니다", "Could not save settings")));
+        Check("invalidSettingOffersCorrection", FixSetting.IsVisible && (string)FixSetting.Content == Expected("설정 열기", "Open settings") &&
             !RetrySave.IsVisible);
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Capture(this, "history-save-warning");
@@ -346,11 +370,11 @@ public partial class MainWindow
         Check("failedOptionsCancelClose", IsVisible && IsEnabled && !_courseCloseReady &&
             CourseImageInput.Text == "" && CourseCaptureIntervalInput.Text == "0");
         Game_Click(this, new RoutedEventArgs());
-        Check("unsavedSettingIsExplained", SaveAlert.IsVisible && SaveAlertText.Text.Contains("저장하지 못했습니다"));
+        Check("unsavedSettingIsExplained", SaveAlert.IsVisible && SaveAlertText.Text.Contains(Expected("저장하지 못했습니다", "Could not save")));
         Click(FixSetting);
         var intervalInput = (TextBox)CourseCaptureIntervalInput.Template.FindName("PART_EditableTextBox", CourseCaptureIntervalInput);
         Check("opensInvalidInterval", CourseSettingsPanel.IsVisible && CourseCaptureIntervalInput.IsKeyboardFocusWithin &&
-            intervalInput.SelectedText == "0" && (string)FixSetting.Content == "입력칸으로 이동");
+            intervalInput.SelectedText == "0" && (string)FixSetting.Content == Expected("입력칸으로 이동", "Go to field"));
         Capture(this, "settings-interval-warning");
         Press(intervalInput, Key.Enter);
         Check("invalidEnterKeepsWarning", SaveAlert.IsVisible && FixSetting.IsVisible &&
@@ -376,14 +400,14 @@ public partial class MainWindow
             Press(intervalInput, Key.Enter);
             Check("lockedOptionsPreserveLastSave", SaveAlert.IsVisible && RetrySave.IsVisible &&
                 !FixSetting.IsVisible && StoredOptions().CaptureIntervalMs == 1000);
-            Check("lockedOptionsInKorean", SaveAlertText.Text.Contains("설정 파일을 사용 중") &&
+            Check("lockedOptionsLocalized", SaveAlertText.Text.Contains(Expected("설정 파일을 사용 중", "settings file is in use")) &&
                 !SaveAlertText.Text.Contains(CourseOptionsPath));
         }
         Click(RetrySave);
         Check("optionsRetryPersistsAllInputs", !SaveAlert.IsVisible && StoredOptions() == CourseOptions());
-        Check("diskFullHintInKorean", SaveFailureHint(new IOException("Disk full", unchecked((int)0x80070070)),
-            "기록 파일").Contains("저장 공간이 부족합니다"));
-        var hint = SaveFailureHint(new IOException("Private path", unchecked((int)0x80070017)), "기록 파일");
+        Check("diskFullHintLocalized", SaveFailureHint(new IOException("Disk full", unchecked((int)0x80070070)),
+            Expected("기록 파일", "history file")).Contains(Expected("저장 공간이 부족합니다", "disk space")));
+        var hint = SaveFailureHint(new IOException("Private path", unchecked((int)0x80070017)), Expected("기록 파일", "history file"));
         Check("unknownFailureKeepsCodeOnly", hint.Contains("0x80070017") && !hint.Contains("Private path"));
         var originalAddress = CourseObsAddress.Text;
         CourseObsAddress.Text = "invalid";
@@ -448,7 +472,7 @@ public partial class MainWindow
         preview["Error"] = "영상 소스 연결 끊김";
         CourseActionStatus.Text = "설정을 저장했습니다.";
         RenderDashboard(JsonSerializer.SerializeToElement(preview), obsConnected: false);
-        Check("stoppedCaptureKeepsError", CaptureStatus.Text.Contains("오류") && CourseLiveHealth.Text == "영상 소스 연결 끊김");
+        Check("stoppedCaptureKeepsError", CaptureStatus.Text.Contains(Expected("오류", "error")) && CourseLiveHealth.Text == "영상 소스 연결 끊김");
         RenderCourseState();
         Check("previousCaptureErrorDoesNotEraseNewAction", CourseActionStatus.Text == "설정을 저장했습니다.");
         ShowCourseWindow(false);
@@ -483,7 +507,7 @@ public partial class MainWindow
         Game_Click(this, new RoutedEventArgs());
         CourseCapture_Click(this, new RoutedEventArgs());
         Check("missingSourceOpensSettings", CourseSourceInput.IsVisible && !_captureChanging &&
-            CourseActionStatus.Text.Contains("게임 화면 소스") && CourseCaptureButton.IsEnabled);
+            CourseActionStatus.Text.Contains(Expected("게임 화면 소스", "game source")) && CourseCaptureButton.IsEnabled);
         CourseSourceInput.Text = "verification-capture";
         CourseObsAddress.Text = "invalid-obs-address";
         Check("addressChangeClearsPassword", CourseObsPassword.Password.Length == 0);
@@ -510,7 +534,7 @@ public partial class MainWindow
             for (var i = 0; i < 200 && _loadingSources; i++) await Task.Delay(50);
             var offlineMessage = CourseActionStatus.Text;
             Check("offlineObsShowsConnectionSteps", !_loadingSources && LoadSourcesButton.IsEnabled &&
-                offlineMessage.Contains("WebSocket 서버가 켜져") && offlineMessage.Contains("주소와 포트") &&
+                offlineMessage.Contains(Expected("WebSocket 서버가 켜져", "WebSocket server")) && offlineMessage.Contains(Expected("주소와 포트", "address and port")) &&
                 !offlineMessage.Contains("Unable to connect"));
             Capture(this, "obs-offline");
             CourseCapture_Click(this, new RoutedEventArgs());
@@ -531,11 +555,14 @@ public partial class MainWindow
                 {
                     await Task.Delay(50);
                     var current = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
-                    if (!_captureChanging && current.GetProperty("LastFrameAt").ValueKind != JsonValueKind.Null)
+                    // The first screenshot arrives before its course ID is recognized.
+                    // The stop and memo tests below need a real, active run.
+                    if (!_captureChanging && current.GetProperty("IsCourseActive").GetBoolean())
                         break;
                 }
                 var snapshot = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
                 var received = snapshot.GetProperty("Tracking").GetBoolean() &&
+                    snapshot.GetProperty("IsCourseActive").GetBoolean() &&
                     snapshot.GetProperty("LastFrameAt").ValueKind != JsonValueKind.Null;
                 await _courseTracking.StopAsync();
                 var target = Services.WindowsObsPasswords.Target(address)!;
@@ -565,8 +592,8 @@ public partial class MainWindow
         History_Click(this, new RoutedEventArgs());
         UpdateLayout();
         Check("globalCaptureAvailableOffDashboard", !GamePanel.IsVisible && SidebarCaptureButton.IsVisible &&
-            SidebarCaptureButton.IsEnabled && SidebarSource.Text == "이미지 테스트");
-        Check("captureButtonTogglesToStop", CaptureLabel.Text == "캡처 중지" && CaptureStatus.Text.Contains("캡처 중") &&
+            SidebarCaptureButton.IsEnabled && SidebarSource.Text == Expected("이미지 테스트", "Image test"));
+        Check("captureButtonTogglesToStop", CaptureLabel.Text == Expected("캡처 중지", "Stop capture") && CaptureStatus.Text.Contains(Expected("캡처 중", "Capturing")) &&
             SidebarStopIcon.IsVisible && SidebarStopIcon.Fill == SidebarCaptureButton.Foreground &&
             JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("IntervalMs").GetInt32() == 100);
         Click(SidebarCaptureButton);
@@ -576,15 +603,15 @@ public partial class MainWindow
         Click(SidebarCaptureButton);
         for (var i = 0; i < 40 && _captureChanging; i++) await Task.Delay(50);
         RenderCourseState();
-        Check("sidebarStartsOnHistory", HistoryHost.IsVisible && CaptureLabel.Text == "캡처 중지");
+        Check("sidebarStartsOnHistory", HistoryHost.IsVisible && CaptureLabel.Text == Expected("캡처 중지", "Stop capture"));
         Click(SidebarCaptureButton);
         for (var i = 0; i < 40 && _captureChanging; i++) await Task.Delay(50);
         RenderCourseState();
         ShowCourseWindow(false);
-        Check("captureButtonStopsAndReturnsToStart", CaptureLabel.Text == "캡처 시작" &&
+        Check("captureButtonStopsAndReturnsToStart", CaptureLabel.Text == Expected("캡처 시작", "Start capture") &&
             CaptureIcon.Text == "\uE768" && CaptureIcon.Visibility == Visibility.Visible &&
             !SidebarStopIcon.IsVisible && CaptureStopIcon.Visibility == Visibility.Collapsed &&
-            StoppedText.Text == "캡처 중지됨" && CaptureStatus.Text.Contains("중지됨") && !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("Tracking").GetBoolean());
+            StoppedText.Text == Expected("캡처 중지됨", "Capture stopped") && CaptureStatus.Text.Contains(Expected("중지됨", "stopped")) && !JsonSerializer.SerializeToElement(_courseTracking.Snapshot()).GetProperty("Tracking").GetBoolean());
         CourseImageInput.Text = "";
         Capture(this, "tracking-settings");
         Game_Click(this, new RoutedEventArgs()); ShowCourseWindow(false);
@@ -837,12 +864,12 @@ public partial class MainWindow
         Click(editor.SavePreset);
         Check("emptyPresetNameKeepsMenuOpen", editor.PresetLayer.IsVisible && editor.PresetError.IsVisible);
         editor.NewPresetName.Text = presetName;
-        Check("newPresetSaysSave", (string)editor.SavePreset.Content == "저장" && !editor.PresetError.IsVisible);
+        Check("newPresetSaysSave", (string)editor.SavePreset.Content == Expected("저장", "Save") && !editor.PresetError.IsVisible);
         using (File.Open(presetPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Click(editor.SavePreset);
             Check("lockedPresetKeepsDraftAndExplainsFailure", editor.PresetLayer.IsVisible && editor.PresetError.IsVisible &&
-                editor.PresetError.Text.StartsWith("프리셋을 저장하지 못했습니다.\n프리셋 파일을") &&
+                editor.PresetError.Text.StartsWith(Expected("프리셋을 저장하지 못했습니다.\n프리셋 파일을", "Could not save the preset.\nThe preset file")) &&
                 !editor.PresetError.Text.Contains(presetPath) &&
                 editor.NewPresetName.Text == presetName && !CourseLayoutWindow.ReadPresets().ContainsKey(presetName));
             Capture(this, "preset-save-failed");
@@ -852,13 +879,13 @@ public partial class MainWindow
         editor.SelectElement(deathId); editor.RemoveSelected(); editor.SetResolution(1920, 1080);
         editor.FontChoice.SelectedItem = Models.OverlayFonts.NotoSansKR;
         Click(editor.PresetButton);
-        Check("existingPresetSaysReplace", (string)editor.SavePreset.Content == "덮어쓰기");
+        Check("existingPresetSaysReplace", (string)editor.SavePreset.Content == Expected("덮어쓰기", "Overwrite"));
         editor.NewPresetName.Text += " ";
-        Check("presetTrimsBeforeReplace", (string)editor.SavePreset.Content == "덮어쓰기");
+        Check("presetTrimsBeforeReplace", (string)editor.SavePreset.Content == Expected("덮어쓰기", "Overwrite"));
         editor.NewPresetName.Text = presetName;
         Capture(this, "editor-presets");
         var presetRow = editor.PresetRows.Children.OfType<DockPanel>().Single(r =>
-            r.Children[1] is Button b && (string)b.ToolTip == presetName + " 불러오기");
+            r.Children[1] is Button b && (string)b.ToolTip == Expected(presetName + " 불러오기", "Load " + presetName));
         Click((Button)presetRow.Children[1]);
         Check("presetOffersUndoEvenWhenMatchingPublished", editor.UndoButton.IsVisible && !editor.ApplyButton.IsEnabled);
         Click(editor.UndoButton);
@@ -875,7 +902,7 @@ public partial class MainWindow
         {
             Click(editor.ApplyButton);
             Check("lockedLayoutRemainsEditable", editor.ApplyButton.IsEnabled && editor.Toast.IsVisible &&
-                editor.Notice.Text.Contains("배치를 적용하지 못했습니다") && editor.Notice.Text.Contains("기록 파일") &&
+                editor.Notice.Text.Contains(Expected("배치를 적용하지 못했습니다", "Could not apply the layout")) && editor.Notice.Text.Contains(Expected("기록 파일", "history file")) &&
                 JsonSerializer.SerializeToElement(_courseTracking.OverlaySnapshot()).GetProperty("OverlayFont").GetString() ==
                     Models.OverlayFonts.Pretendard);
             Capture(this, "layout-apply-failed");
@@ -900,8 +927,8 @@ public partial class MainWindow
         using (File.Open(trackerPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Click(ApplyQuickPreset);
-            Check("quickPresetShowsApplyFailure", PresetInfo.Text.Contains("배치를 적용하지 못했습니다") &&
-                PresetInfo.Text.Contains("기록 파일") && ApplyQuickPreset.IsEnabled);
+            Check("quickPresetShowsApplyFailure", PresetInfo.Text.Contains(Expected("배치를 적용하지 못했습니다", "Could not apply the layout")) &&
+                PresetInfo.Text.Contains(Expected("기록 파일", "history file")) && ApplyQuickPreset.IsEnabled);
         }
         ApplyQuickPreset_Click(this, new RoutedEventArgs());
         var applied = JsonSerializer.SerializeToElement(_courseTracking.Snapshot());
@@ -924,7 +951,7 @@ public partial class MainWindow
         ReadMap(513, 10);
         Click(QuickApply);
         Check("staleClickRespectsNewMap", BroadcastValue() == 508 && (int?)QuickApply.Tag == 513 &&
-            CourseActionStatus.Text.Contains("바뀌었습니다"));
+            CourseActionStatus.Text.Contains(Expected("바뀌었습니다", "changed")));
         Click(QuickKeep);
         Check("inlineKeepOnDashboard", BroadcastValue() == 508 && !MapNotice.IsVisible && GamePanel.IsVisible);
         ReadMap(512, 65);
@@ -943,19 +970,19 @@ public partial class MainWindow
         using (File.Open(trackerPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Game_Click(this, new RoutedEventArgs());
-            Check("memoWarningFollowsTab", GamePanel.IsVisible && SaveAlert.IsVisible && SaveAlertText.Text.Contains("메모"));
-            Check("lockedMemoInKorean", SaveAlertText.Text.Contains("기록 파일을 사용 중") &&
+            Check("memoWarningFollowsTab", GamePanel.IsVisible && SaveAlert.IsVisible && SaveAlertText.Text.Contains(Expected("메모", "note")));
+            Check("lockedMemoLocalized", SaveAlertText.Text.Contains(Expected("기록 파일을 사용 중", "history file is in use")) &&
                 !SaveAlertText.Text.Contains(trackerPath));
             Capture(this, "memo-save-warning");
             var interval = CourseCaptureIntervalInput.Text;
             CourseCaptureIntervalInput.Text = "0";
             Click(RetrySave);
-            Check("bothSaveErrorsVisible", SaveAlertText.Text.Contains("메모") && SaveAlertText.Text.Contains("캡처 간격") &&
-                FixSetting.IsVisible && RetrySave.IsVisible && (string)RetrySave.Content == "메모 다시 저장");
+            Check("bothSaveErrorsVisible", SaveAlertText.Text.Contains(Expected("메모", "note")) && SaveAlertText.Text.Contains(Expected("캡처 간격", "capture interval")) &&
+                FixSetting.IsVisible && RetrySave.IsVisible && (string)RetrySave.Content == Expected("메모 다시 저장", "Retry note"));
             CourseCaptureIntervalInput.Text = interval;
             Close();
             Check("failedMemoCancelsClose", IsVisible && IsEnabled && !_courseCloseReady &&
-                !SaveAlertText.Text.Contains("캡처 간격") && SaveAlertText.Text.Contains("메모") &&
+                !SaveAlertText.Text.Contains(Expected("캡처 간격", "capture interval")) && SaveAlertText.Text.Contains(Expected("메모", "note")) &&
                 _history.Memo.Text == draft && _courseTracking.ReadPlayHistory().Single(run => run.Id == memoId).Note != draft);
         }
         Click(RetrySave);

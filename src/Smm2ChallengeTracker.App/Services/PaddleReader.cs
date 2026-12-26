@@ -31,16 +31,17 @@ internal static class PaddleReader
                 };
                 info.ArgumentList.Add("-u");
                 info.ArgumentList.Add(Path.Combine(DirectoryPath, "worker.py"));
-                _worker = Process.Start(info) ?? throw new IOException("PaddleOCR를 시작할 수 없습니다.");
+                _worker = Process.Start(info) ?? throw new IOException(Ui.PaddleFailed);
                 _worker.ErrorDataReceived += (_, e) => Debug.WriteLine(e.Data);
                 _worker.BeginErrorReadLine();
             }
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
             await _worker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new object[] { image, languages }).AsMemory(), timeout.Token).ConfigureAwait(false);
-            var line = await _worker.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false) ?? throw new IOException("PaddleOCR가 종료됐습니다.");
+            var line = await _worker.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false) ?? throw new IOException(Ui.PaddleStopped);
             using var result = JsonDocument.Parse(line);
             if (result.RootElement.TryGetProperty("error", out var error))
-                throw new IOException("PaddleOCR: " + error.GetString());
+                throw new IOException("PaddleOCR: " + (error.GetString() == "image_decode_failed"
+                    ? Ui.ImageDecodeFailed : error.GetString()));
             return result.RootElement.GetProperty("text").GetString() ?? "";
         }
         catch { StopWorker(); throw; }

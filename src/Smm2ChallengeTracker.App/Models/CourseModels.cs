@@ -41,11 +41,11 @@ public sealed class CourseRun
     // Older histories use "코스" for the same events.
     internal static string ResultLabel(string? reason) => reason switch
     {
-        "어마챌 중단" => "중단",
-        "다른 코스 시작" or "어마챌 코스 이동" or "다른 맵 시작" or "어마챌 맵 이동" => "맵 이동",
-        "코스 나감" or "맵 나감" => "나감",
-        "맵 미확인으로 클리어 집계 제외" => "미확인",
-        _ => "미완료"
+        "어마챌 중단" => Ui.Suspended,
+        "다른 코스 시작" or "어마챌 코스 이동" or "다른 맵 시작" or "어마챌 맵 이동" => Ui.Moved,
+        "코스 나감" or "맵 나감" => Ui.Exited,
+        "맵 미확인으로 클리어 집계 제외" => Ui.Unknown,
+        _ => Ui.Incomplete
     };
 
     public DateTimeOffset StartedAt { get; set; }
@@ -121,6 +121,7 @@ public sealed class CourseOverlayElement
 }
 public sealed record CourseConnectionSettings
 {
+    public string DisplayLanguage { get; set; } = "system";
     public string Address { get; set; } = "ws://127.0.0.1:4455";
     public string SourceName { get; set; } = "";
     public string TesseractPath { get; set; } = @"C:\Program Files\Tesseract-OCR\tesseract.exe";

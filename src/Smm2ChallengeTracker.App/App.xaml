@@ -1,6 +1,7 @@
 <Application x:Class="Smm2ChallengeTracker.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Smm2ChallengeTracker.App"
              ThemeMode="Dark">
   <Application.Resources>
     <FontFamily x:Key="TrackerFont">./Assets/#Pretendard</FontFamily>
@@ -226,11 +227,11 @@
         <TextBlock x:Name="Label" Text="{Binding Result}" FontSize="12" Foreground="{StaticResource LabelBrush}"/>
       </Border>
       <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding Result}" Value="클리어">
+        <DataTrigger Binding="{Binding Result}" Value="{x:Static app:Ui.Cleared}">
           <Setter TargetName="Badge" Property="Background" Value="{StaticResource SuccessFillBrush}"/>
           <Setter TargetName="Label" Property="Foreground" Value="{StaticResource SuccessBrush}"/>
         </DataTrigger>
-        <DataTrigger Binding="{Binding Result}" Value="나감">
+        <DataTrigger Binding="{Binding Result}" Value="{x:Static app:Ui.Exited}">
           <Setter TargetName="Badge" Property="Background" Value="{StaticResource WarningFillBrush}"/>
           <Setter TargetName="Label" Property="Foreground" Value="{StaticResource WarningBrush}"/>
         </DataTrigger>

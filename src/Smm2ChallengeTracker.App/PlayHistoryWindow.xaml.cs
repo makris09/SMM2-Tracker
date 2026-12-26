@@ -47,19 +47,19 @@ public partial class PlayHistoryWindow : UserControl
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Details)));
             }
         }
-        public string Details => $"{title}\n제작자: {creator}" + (_note.Length == 0 ? "" : $"\n메모: {_note}");
+        public string Details => $"{title}\n{Ui.Creator}: {creator}" + (_note.Length == 0 ? "" : $"\n{Ui.Note}: {_note}");
         public string DurationText => CourseRun.FormatPlayTime(Seconds);
         public string DateText => Started.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
         public static Row From(CourseRun run)
         {
             var code = run.Code.ToUpperInvariant().Replace('O', '0').Replace('I', '1');
-            var mode = run.PlayedInEndless ? "어마챌" : run.Mode;
+            var mode = run.PlayedInEndless ? Ui.Endless : Ui.ModeName(run.Mode);
             var title = run.Title;
             var creator = run.Creator;
-            if (string.IsNullOrWhiteSpace(title)) title = run.NamesPending ? "제목 확인 중…" : "제목 미확인";
-            if (string.IsNullOrWhiteSpace(creator)) creator = run.NamesPending ? "확인 중…" : "—";
-            var result = run.ClearedAt.HasValue ? "클리어" : CourseRun.ResultLabel(run.EndReason);
+            if (string.IsNullOrWhiteSpace(title)) title = run.NamesPending ? Ui.TitlePending : Ui.TitleUnknown;
+            if (string.IsNullOrWhiteSpace(creator)) creator = run.NamesPending ? Ui.Pending : "—";
+            var result = run.ClearedAt.HasValue ? Ui.Cleared : CourseRun.ResultLabel(run.EndReason);
             return new(run.Id, run.Note, code, title, creator, run.Attempt,
                 run.ElapsedSeconds, run.Deaths, mode, run.StartedAt, result);
         }
@@ -105,8 +105,8 @@ public partial class PlayHistoryWindow : UserControl
         var query = Query.Text.Trim();
         var cleared = ClearedOnly.IsChecked == true;
         var endless = EndlessOnly.IsChecked == true;
-        var matches = _rows.Where(row => (!cleared || row.Result == "클리어") &&
-            (!endless || row.Mode == "어마챌") && row.Matches(query));
+        var matches = _rows.Where(row => (!cleared || row.Result == Ui.Cleared) &&
+            (!endless || row.Mode == Ui.Endless) && row.Matches(query));
         var view = new ListCollectionView(matches.ToList());
         view.SortDescriptions.Add(new SortDescription(_sort, _direction));
         if (_sort != nameof(Row.Started))
@@ -117,7 +117,7 @@ public partial class PlayHistoryWindow : UserControl
         Records.ItemsSource = shown;
         Records.SelectedItem = shown.FirstOrDefault(row => row.Id == selected);
         foreach (var c in Records.Columns) c.SortDirection = c.SortMemberPath == _sort ? _direction : null;
-        CountLabel.Text = $"{view.Count}건";
+        CountLabel.Text = Ui.Matches(view.Count);
         PageLabel.Text = $"{_page + 1} / {pages}";
         Prev.IsEnabled = _page > 0;
         Next.IsEnabled = _page + 1 < pages;
@@ -165,12 +165,12 @@ public partial class PlayHistoryWindow : UserControl
         }
         _memoRow = row;
         CopyHistoryCode.IsEnabled = !string.IsNullOrWhiteSpace(row?.Code);
-        CopyHistoryCode.ToolTip = CopyHistoryCode.IsEnabled ? row!.Code : "맵 코드가 있는 기록을 선택하세요.";
+        CopyHistoryCode.ToolTip = CopyHistoryCode.IsEnabled ? row!.Code : Ui.ChooseRun;
         Memo.IsEnabled = row != null;
         MemoTarget.Text = row == null
-            ? "기록을 선택하면 해당 맵에 메모를 남길 수 있습니다. 메모는 자동으로 저장됩니다."
-            : $"{row.Title} ({row.Attempt}회차)";
-        MemoCode.Text = row == null ? "" : CopyHistoryCode.IsEnabled ? row.Code : "맵 코드 없음";
+            ? Ui.ChooseNote
+            : $"{row.Title} ({Ui.RunNumber(row.Attempt.ToString())})";
+        MemoCode.Text = row == null ? "" : CopyHistoryCode.IsEnabled ? row.Code : Ui.NoCode;
         MemoCode.Visibility = CopyHistoryCode.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
         Memo.Text = row?.Note ?? "";
     }
@@ -194,19 +194,19 @@ public partial class PlayHistoryWindow : UserControl
             _tracking.SaveNote(_memoRow.Id, Memo.Text);
             _memoRow.Note = Memo.Text;
             SetMemoError(null);
-            NoteStatus.Text = "메모를 저장했습니다.";
+            NoteStatus.Text = Ui.NoteSaved;
             return true;
         }
         catch (Exception ex)
         {
-            SetMemoError("메모를 저장하지 못했습니다. " + MainWindow.SaveFailureHint(ex, "기록 파일"));
+            SetMemoError(Ui.NoteFailure + MainWindow.SaveFailureHint(ex, Ui.HistoryFile));
             return false;
         }
     }
 
     private void SetMemoError(string? error)
     {
-        NoteStatus.Text = error == null ? "" : "메모를 저장하지 못했습니다.";
+        NoteStatus.Text = error == null ? "" : Ui.NoteFailed;
         if (MemoError == error) return;
         MemoError = error;
         MemoErrorChanged?.Invoke();
@@ -215,6 +215,6 @@ public partial class PlayHistoryWindow : UserControl
     private void CopyHistoryCode_Click(object sender, RoutedEventArgs e)
     {
         if (Records.SelectedItem is Row row && !string.IsNullOrWhiteSpace(row.Code))
-            NoteStatus.Text = MainWindow.CopyText(row.Code, "맵 코드를 복사했습니다.");
+            NoteStatus.Text = MainWindow.CopyText(row.Code, Ui.CopiedCode);
     }
 }

@@ -6,18 +6,18 @@ internal static class OverlayMetrics
 {
     internal static readonly IReadOnlyList<OverlayMetric> Kinds =
     [
-        new("course-time", "플레이 시간", "00:12:34", Animated: true),
-        new("course-code", "맵 코드", "ABC-123-XYZ", Animated: true),
-        new("course-clears", "어마챌 클리어 수", "50"),
-        new("course-deaths", "사망 횟수", "8", Animated: true),
-        new("course-title", "맵 제목", "구름 위의 산책", Animated: true),
-        new("course-creator", "제작자", "하늘별", Animated: true),
-        new("course-status", "현재 상태", "플레이 중"),
-        new("course-mode", "모드", "어마챌"),
-        new("course-attempt", "회차", "1회차"),
-        new("course-lives", "목숨", "9"),
-        new("course-note", "오류 안내", "영상 연결 확인"),
-        new("course-source", "영상 소스", "캡처보드")
+        new("course-time", Ui.PlayTime, "00:12:34", Animated: true),
+        new("course-code", Ui.Code, "ABC-123-XYZ", Animated: true),
+        new("course-clears", Ui.EndlessClears, "50"),
+        new("course-deaths", Ui.Deaths, "8", Animated: true),
+        new("course-title", Ui.Title, Ui.SampleTitle, Animated: true),
+        new("course-creator", Ui.Creator, Ui.SampleMaker, Animated: true),
+        new("course-status", Ui.Status, Ui.Playing),
+        new("course-mode", Ui.Mode, Ui.Endless),
+        new("course-attempt", Ui.Attempt, Ui.SampleAttempt),
+        new("course-lives", Ui.Lives, "9"),
+        new("course-note", Ui.Warning, Ui.CheckVideo),
+        new("course-source", Ui.Source, Ui.CaptureCard)
     ];
 
     internal static OverlayMetric? Find(string key) => Kinds.FirstOrDefault(item => item.Key == key);

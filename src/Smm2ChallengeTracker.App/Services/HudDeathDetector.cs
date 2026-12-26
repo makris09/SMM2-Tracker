@@ -18,9 +18,9 @@ internal sealed class HudDeathDetector : IDisposable
     public HudDeathDetector(int intervalMs)
     {
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, LibraryName)))
-            throw new FileNotFoundException($"사망 감지기 파일이 없습니다. {LibraryName}");
+            throw new FileNotFoundException(Ui.MissingDetector(LibraryName));
         _handle = Create(intervalMs);
-        if (_handle == IntPtr.Zero) throw new InvalidOperationException("사망 감지기를 시작하지 못했습니다.");
+        if (_handle == IntPtr.Zero) throw new InvalidOperationException(Ui.DetectorFailed);
     }
 
     public IReadOnlyList<DateTimeOffset> Observe(GameFrame frame, DateTimeOffset at) =>
@@ -31,7 +31,7 @@ internal sealed class HudDeathDetector : IDisposable
         ObjectDisposedException.ThrowIf(_handle == IntPtr.Zero, this);
         var pixels = CapturePixels(frame);
         var result = Push(_handle, pixels, at.UtcTicks);
-        if (result == 0) throw new InvalidOperationException("사망 감지 프레임을 처리하지 못했습니다.");
+        if (result == 0) throw new InvalidOperationException(Ui.FrameFailed);
         IsDark = result == 2;
         var transitions = new List<HudTransition>();
         while (true)

@@ -42,7 +42,7 @@ internal sealed class WindowsObsPasswords : IObsPasswordStore
         {
             var entry = Marshal.PtrToStructure<Credential>(handle);
             if (entry.Blob == 0 || entry.Size == 0 || entry.Size > 2560 || entry.Size % 2 != 0)
-                throw new InvalidOperationException("저장한 암호를 읽지 못했습니다.");
+                throw new InvalidOperationException(Ui.CredentialFailed);
             return Marshal.PtrToStringUni(entry.Blob, (int)entry.Size / 2);
         }
         finally { CredFree(handle); }
@@ -51,7 +51,7 @@ internal sealed class WindowsObsPasswords : IObsPasswordStore
     public void Save(string target, string password)
     {
         if (password.Length is 0 or > 1280 || password.Contains('\0'))
-            throw new ArgumentException("저장할 수 없는 형식의 암호입니다.");
+            throw new ArgumentException(Ui.InvalidPassword);
 
         var entry = new Credential
         {

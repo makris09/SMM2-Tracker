@@ -15,7 +15,7 @@ internal sealed partial class CourseLayoutWindow
         _font == OverlayFonts.Pretendard ? "TrackerFont" : "NotoFont");
 
     private static OverlayMetric Metric(string key) =>
-        OverlayMetrics.Find(key) ?? throw new ArgumentException("지원하지 않는 요소입니다.");
+        OverlayMetrics.Find(key) ?? throw new ArgumentException(Ui.InvalidElement);
 
     private static string NameOf(string key) => Metric(key).Name;
 
@@ -38,20 +38,20 @@ internal sealed partial class CourseLayoutWindow
         return key switch
         {
             "course-code" => Text("Code"),
-            "course-title" => Text("Title", Text("DisplayTitle", readingNames ? "제목 확인 중…" : "제목 미확인")),
-            "course-creator" => Text("Creator", readingNames ? "제작자 확인 중…" : "제작자 미확인"),
+            "course-title" => Text("Title", Text("DisplayTitle", readingNames ? Ui.TitlePending : Ui.TitleUnknown)),
+            "course-creator" => Text("Creator", readingNames ? Ui.MakerPending : Ui.MakerUnknown),
             "course-deaths" => Text("Deaths"),
             "course-time" => CourseRun.FormatPlayTime(course.GetProperty("ElapsedSeconds").GetDouble()),
             "course-clears" => data.GetProperty("EndlessClearsKnown").GetBoolean()
-                ? data.GetProperty("EndlessClears") + "클"
-                : active ? "—" : sample + "클",
+                ? Ui.Clears(data.GetProperty("EndlessClears").ToString())
+                : active ? "—" : Ui.Clears(sample),
             "course-lives" => data.GetProperty("EndlessLives").ValueKind == JsonValueKind.Number
                 ? data.GetProperty("EndlessLives").ToString()
                 : active ? "—" : sample,
             "course-status" => data.GetProperty("Activity").GetString() ?? sample,
             "course-mode" => data.GetProperty("IsEndless").GetBoolean()
-                ? "어마챌" : active ? Text("Mode", "일반") : "일반 / 맵 대기",
-            "course-attempt" => active ? Text("Attempt") + "회차" : sample,
+                ? Ui.Endless : active ? Ui.ModeName(Text("Mode", Ui.Normal)) : Ui.WaitingMode,
+            "course-attempt" => active ? Ui.RunNumber(Text("Attempt")) : sample,
             "course-source" => data.GetProperty("Source").GetString() ?? sample,
             "course-note" => data.GetProperty("Error").GetString() ?? sample,
             _ => sample
@@ -256,7 +256,9 @@ internal sealed partial class CourseLayoutWindow
                 run.LineHeight = fontSize * LineHeightFactor;
                 if (x == 0) Baseline = run.Baseline;
                 if (cellWidth == 0 && double.IsFinite(maxWidth)) run.MaxTextWidth = maxWidth;
-                var advance = cellWidth > 0 && part.Length == 1 && (char.IsAsciiLetterOrDigit(part[0]) || part[0] is '-' or ':')
+                var fixedWidth = part.Length == 1 &&
+                    (char.IsAsciiDigit(part[0]) || kind == "course-code" || part[0] == ':');
+                var advance = cellWidth > 0 && fixedWidth
                     ? cellWidth : run.WidthIncludingTrailingWhitespace;
                 advance = (kind, part) switch
                 {

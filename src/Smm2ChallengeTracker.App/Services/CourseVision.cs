@@ -135,7 +135,7 @@ public sealed partial class CourseVision
     public static GameFrame Reference(string name)
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Smm2ChallengeTracker.App.Assets." + name)
-            ?? throw new FileNotFoundException("기준 이미지가 없습니다: " + name);
+            ?? throw new FileNotFoundException(Ui.MissingReference + name);
         using var bytes = new MemoryStream(); stream.CopyTo(bytes);
         return GameFrame.Decode(bytes.ToArray());
     }
@@ -302,7 +302,7 @@ public sealed partial class CourseVision
         if (!HasTextReader(settings))
         {
             if (code.Length == 0)
-                throw new InvalidOperationException("맵 코드를 읽지 못했습니다. 캡처 화면과 글자 인식 설정을 확인하세요.");
+                throw new InvalidOperationException(Ui.CodeFailed);
             return new(code, "", "", endless ? "어마챌" : "일반", lives);
         }
         if (code.Length == 0)
@@ -313,7 +313,7 @@ public sealed partial class CourseVision
                 enhanceText: true);
             code = ConfirmCode(original, enlarged, contrast);
             if (!HudDeathDetector.ValidCode(code))
-                throw new InvalidOperationException("맵 코드를 읽지 못해 다시 확인하고 있습니다.");
+                throw new InvalidOperationException(Ui.RetryCode);
         }
         return new(code, "", "", endless ? "어마챌" : "일반", lives);
     }
@@ -379,7 +379,7 @@ public sealed partial class CourseVision
                     : "tessedit_char_whitelist=ABCDEFGHJKLMNPQRSTUVWXY0123456789-");
             }
 
-            using var process = Process.Start(info) ?? throw new IOException("Tesseract를 시작하지 못했습니다.");
+            using var process = Process.Start(info) ?? throw new IOException(Ui.TesseractFailed);
             var stdout = process.StandardOutput.ReadToEndAsync(token);
             var stderr = process.StandardError.ReadToEndAsync(token);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -392,7 +392,7 @@ public sealed partial class CourseVision
             }
             var output = (await stdout).Trim();
             var error = await stderr;
-            if (process.ExitCode != 0) throw new IOException("OCR 언어 모델과 경로를 확인하세요. " + error);
+            if (process.ExitCode != 0) throw new IOException(Ui.CheckModels + error);
             return output;
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }

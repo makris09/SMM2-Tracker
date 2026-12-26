@@ -28,12 +28,12 @@ public sealed class ObsWebSocketClient : IDisposable
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("ws" or "wss"))
         {
-            error = "OBS 주소는 ws://127.0.0.1:4455 형식으로 입력하세요.";
+            error = Ui.AddressExample;
             return null;
         }
         if (uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.Query.Length != 0)
         {
-            error = "서버 주소에서 로그인 정보와 추가 옵션을 빼고 암호는 암호 칸에 입력하세요.";
+            error = Ui.AddressOptions;
             return null;
         }
         error = "";
@@ -56,14 +56,14 @@ public sealed class ObsWebSocketClient : IDisposable
             await socket.ConnectAsync(uri, timeout.Token);
             var hello = await ReceiveAsync(socket, timeout.Token);
             if (!hello.TryGetProperty("op", out var op) || op.GetInt32() != 0)
-                throw new IOException("OBS 서버 응답을 확인할 수 없습니다. 서버 주소와 WebSocket 설정을 확인하세요.");
+                throw new IOException(Ui.ServerFailed);
             var identify = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 0 };
             if (hello.GetProperty("d").TryGetProperty("authentication", out var auth))
                 identify["authentication"] = Authentication(password, auth.GetProperty("salt").GetString()!, auth.GetProperty("challenge").GetString()!);
             await SendAsync(socket, new { op = 1, d = identify }, timeout.Token);
             var identified = await ReceiveAsync(socket, timeout.Token);
             if (identified.GetProperty("op").GetInt32() != 2)
-                throw new IOException("OBS에 로그인하지 못했습니다. WebSocket 서버 설정에서 암호를 확인하세요.");
+                throw new IOException(Ui.LoginFailed);
             UsedPassword = identify.ContainsKey("authentication");
         }
         catch
@@ -91,7 +91,7 @@ public sealed class ObsWebSocketClient : IDisposable
                 if (d.GetProperty("requestId").GetString() != id) continue;
                 var status = d.GetProperty("requestStatus");
                 if (!status.GetProperty("result").GetBoolean())
-                    throw new InvalidOperationException(status.TryGetProperty("comment", out var comment) ? comment.GetString() : "OBS 요청 실패");
+                    throw new InvalidOperationException(status.TryGetProperty("comment", out var comment) ? comment.GetString() : Ui.RequestFailed);
                 return d.TryGetProperty("responseData", out var result) ? result.Clone() : JsonSerializer.SerializeToElement(new { });
             }
         }
@@ -117,7 +117,7 @@ public sealed class ObsWebSocketClient : IDisposable
             }
             else if (_socket?.State != WebSocketState.Open)
             {
-                throw new IOException("OBS가 연결되지 않았습니다.");
+                throw new IOException(Ui.Disconnected);
             }
             return _socket;
         }
@@ -132,9 +132,9 @@ public sealed class ObsWebSocketClient : IDisposable
         do
         {
             result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), token);
-            if (result.MessageType == WebSocketMessageType.Close) throw new IOException("OBS 연결이 끊겼습니다. WebSocket 서버 설정과 암호를 확인하세요.");
+            if (result.MessageType == WebSocketMessageType.Close) throw new IOException(Ui.LostConnection);
             memory.Write(buffer, 0, result.Count);
-            if (memory.Length > 24 * 1024 * 1024) throw new IOException("OBS 이미지 응답이 너무 큽니다.");
+            if (memory.Length > 24 * 1024 * 1024) throw new IOException(Ui.ImageTooLarge);
         } while (!result.EndOfMessage);
         using var json = JsonDocument.Parse(memory.ToArray());
         return json.RootElement.Clone();

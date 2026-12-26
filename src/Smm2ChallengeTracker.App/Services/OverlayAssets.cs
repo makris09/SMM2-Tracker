@@ -11,7 +11,7 @@ internal static class OverlayAssets
 
     internal static Stream OpenMarioSprite() =>
         typeof(OverlayAssets).Assembly.GetManifestResourceStream("Smm2ChallengeTracker.App.Assets.mario-death-cutout.png")
-            ?? throw new InvalidOperationException("사망 아이콘이 없습니다.");
+            ?? throw new InvalidOperationException(Ui.MissingIcon);
 
     private static BitmapSource LoadDeathIcon()
     {

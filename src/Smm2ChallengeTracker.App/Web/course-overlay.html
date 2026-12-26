@@ -67,6 +67,7 @@ body[data-font="Pretendard"] {
 .metric[data-direction="none"]{transition:none!important}
 .metric{top:0;left:0;max-width:none;width:max-content;padding:8px}
 .metric-value{display:flex;align-items:center;gap:.16em}
+.counter-run{white-space:pre}
 .metric-character{display:inline-block;width:var(--digit);text-align:center}
 .metric[data-kind="course-code"] .metric-character{width:var(--code);min-width:max-content}
 .metric[data-kind="course-code"] .wide-letter{width:var(--wide)}
@@ -163,9 +164,10 @@ function setCounter(value){
  const output=$('value'), text=String(value);
  if(output.textContent===text)return;
  const run=document.createElement('span');
+ run.className='counter-run';
  for(const char of text){
   const cell=document.createElement('span');
-  if(/[0-9A-Z:-]/i.test(char))cell.className='metric-character';
+  if(key==='course-code'||/[0-9:]/.test(char))cell.className='metric-character';
   if(char===':'||char==='-')cell.className+=' separator';
   if(char==='W')cell.className+=' wide-letter';
   if(char==='M')cell.className+=' letter-m';
@@ -181,7 +183,26 @@ function duration(seconds) {
     .map(v => String(v).padStart(2, '0')).join(':');
 }
 
+let english = false;
+const text = (ko, en) => english ? en : ko;
+
+function setLanguage(language) {
+  if (english === (language === 'en')) return;
+  english = language === 'en';
+  document.documentElement.lang = english ? 'en' : 'ko';
+  document.title = text('SMM2 개별 브라우저 오버레이', 'SMM2 overlay element');
+  const englishLabels = {
+    'course-time': 'Play time', 'course-code': 'Course ID', 'course-clears': 'Endless clears',
+    'course-deaths': 'Deaths', 'course-title': 'Course title', 'course-creator': 'Maker',
+    'course-status': 'Status', 'course-mode': 'Mode', 'course-attempt': 'Run',
+    'course-lives': 'Lives', 'course-note': 'Alert', 'course-source': 'Video source'
+  };
+  $('root').ariaLabel = text(labels[key], englishLabels[key]);
+  $('demo').textContent = text('미리보기용 예시입니다.', 'Preview only');
+}
+
 function render(data) {
+  setLanguage(data.DisplayLanguage);
   state = data;
   const font = data.OverlayFont === 'Pretendard' ? 'Pretendard' : 'Noto Sans KR';
   if (document.body.dataset.font !== font) document.body.dataset.font = font;
@@ -217,7 +238,7 @@ function render(data) {
       break;
     case 'course-clears':
       setCounter(data.EndlessClearsKnown === false || data.EndlessClears == null
-        ? '—' : data.EndlessClears + '클');
+        ? '—' : data.EndlessClears + text('클', data.EndlessClears === 1 ? ' clear' : ' clears'));
       break;
     case 'course-title':
     case 'course-creator': {
@@ -232,21 +253,26 @@ function render(data) {
         root.style.transition = '';
         return;
       }
-      $('value').textContent = name || (isTitle ? '제목 미확인' : '제작자 미확인');
+      $('value').textContent = name || (isTitle ? text('제목 미확인', 'Title unavailable') : text('제작자 미확인', 'Maker unavailable'));
       break;
     }
-    case 'course-mode':
-      $('value').textContent = data.IsEndless ? '어마챌' : (course && course.Mode || '일반 / 맵 대기');
+    case 'course-mode': {
+      const mode = data.IsEndless ? '어마챌' : course && course.Mode;
+      const modes = { '어마챌': 'Endless', '일반': 'Normal', '미확인': 'Unknown' };
+      $('value').textContent = mode ? text(mode, modes[mode] || mode) : text('일반 / 맵 대기', 'Normal / waiting');
       break;
-    case 'course-attempt':
-      setCounter(course ? (course.Attempt || 1) + '회차' : '—');
+    }
+    case 'course-attempt': {
+      const run = course && (course.Attempt || 1);
+      setCounter(course ? text(run + '회차', 'Run ' + run) : '—');
       break;
+    }
     case 'course-lives':
       setCounter(data.EndlessLives != null ? data.EndlessLives
         : (demo && course && course.Lives != null ? course.Lives : '—'));
       break;
     case 'course-source':
-      $('value').textContent = data.Source || '영상 소스 연결 대기';
+      $('value').textContent = data.Source || text('영상 소스 연결 대기', 'Waiting for video');
       break;
   }
   root.dataset.visible = 'true';
@@ -261,10 +287,10 @@ function tick(){
  const frameAge=Number.isFinite(rawAge)?Math.max(0,rawAge):Infinity;
  const freshWindow=Math.max(3,(state&&state.IntervalMs||500)/1000*2+1);
  const fresh=connected&&frameAge+since<freshWindow;
- const warning=!connected?'서버 연결 확인':state&&state.Tracking&&!fresh?'영상 연결 확인':'';
+ const warning=!connected?text('서버 연결 확인', 'Check server connection'):state&&state.Tracking&&!fresh?text('영상 연결 확인', 'Check video connection'):'';
  $('root').dataset.connection=warning?'waiting':'live';
- $('root').title=demo?'미리보기용 예시입니다.':warning;
- if(!state){if(key==='course-status')$('value').textContent=warning||'캡처 대기';return}
+ $('root').title=demo?text('미리보기용 예시입니다.', 'Preview only'):warning;
+ if(!state){if(key==='course-status')$('value').textContent=warning||text('캡처 대기', 'Waiting for capture');return}
  if(mapScoped&&$('root').dataset.visible==='false')return;
  if(key==='course-time'){
   // Interpolate only fresh running samples. Disconnects keep the last displayed value.
@@ -274,7 +300,7 @@ function tick(){
   }
   setCounter(duration(lastSeconds));
  }
- if(key==='course-status')$('value').textContent=(!demo&&warning)||state.Activity||'캡처 대기';
+ if(key==='course-status')$('value').textContent=(!demo&&warning)||state.Activity||text('캡처 대기', 'Waiting for capture');
  if(key==='course-note'){
   const note=state.Error||(!demo&&warning)||'';
   $('value').textContent=note;$('root').hidden=!note;
@@ -297,7 +323,7 @@ async function poll() {
 }
 
 if(valid){
- if(demo)render({Tracking:false,IsRunning:false,IsEndless:true,EndlessClears:50,Activity:'플레이 중',Source:'예시 캡처보드',Error:'영상 연결 확인',Course:{Title:'15 double shelljumps',Code:'QDN-363-HMF',Creator:'lio3527',Mode:'어마챌',Attempt:1,Deaths:8,Lives:9,ElapsedSeconds:754}});
+ if(demo)render({Tracking:false,IsRunning:false,IsEndless:true,EndlessClears:50,Activity:'플레이 중',Source:'예시 캡처보드',Error:text('영상 연결 확인', 'Check video connection'),Course:{Title:'15 double shelljumps',Code:'QDN-363-HMF',Creator:'lio3527',Mode:'어마챌',Attempt:1,Deaths:8,Lives:9,ElapsedSeconds:754}});
  else if(params.get('embedded')==='1')window.addEventListener('message',event=>{
   if(event.origin===new URL(document.baseURI).origin&&event.source===parent&&event.data&&event.data.type==='course-state'){
    if(event.data.connected===false){connected=false;tick();}else render(event.data.state);

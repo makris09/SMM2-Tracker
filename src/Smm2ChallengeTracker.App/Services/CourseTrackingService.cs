@@ -19,7 +19,7 @@ public sealed class CourseTrackingService
     private Task? _run;
     private DateTimeOffset? _lastFrameAt;
     private double _processingMs, _confidence;
-    private string _error = "", _source = "", _detected = "대기";
+    private string _error = "", _source = "", _detected = Ui.Waiting;
     private int _pending;
     private int _pendingScore;
     private bool _recoveredFromBackup;
@@ -70,7 +70,7 @@ public sealed class CourseTrackingService
 
     private static CourseTrackingData ReadData(string path) =>
         JsonSerializer.Deserialize<CourseTrackingData>(File.ReadAllText(path))
-            ?? throw new JsonException("플레이 기록이 비어 있습니다.");
+            ?? throw new JsonException(Ui.EmptyHistory);
 
     public int LifePointCount { get { lock (_sync) return _tracker.Data.LifePoints.Count; } }
     public List<LifePoint> ReadLifePoints()
@@ -108,7 +108,7 @@ public sealed class CourseTrackingService
             if (_tracker.MapWarning.Length > 0)
                 return (_tracker.MapWarning, _tracker.SuggestedClears);
             if (!_tracker.HasConfirmedClears && data.EndlessClearsUpdatedAt.HasValue)
-                return ($"이전 기록은 {data.EndlessClears}클입니다. 지도에서 다시 확인한 뒤 방송에 표시합니다.", null);
+                return (Ui.PreviousCount(data.EndlessClears), null);
             return ("", null);
         }
     }
@@ -123,14 +123,14 @@ public sealed class CourseTrackingService
             var copy = _tracker.Data;
             // Never publish OCR diagnostics, file paths or correction prompts.
             var error = !forOverlay ? _error :
-                !_tracking && _error.Length > 0 ? "영상 연결 확인" : "";
-            return new { ServerTime = now, Tracking = _tracking, IsRunning = _tracker.Running,
+                !_tracking && _error.Length > 0 ? Ui.CheckVideo : "";
+            return new { DisplayLanguage = Ui.Language, ServerTime = now, Tracking = _tracking, IsRunning = _tracker.Running,
                 IsCourseActive = _tracker.IsCourseActive, OverlayDirections = new Dictionary<string, string>(copy.OverlayDirections),
                 OverlayFontPoints = new Dictionary<string, double>(copy.OverlayFontPoints),
                 OverlayLayout = copy.OverlayLayout.Select(x => x.Copy()).ToList(),
                 OverlayWidth = copy.OverlayWidth, OverlayHeight = copy.OverlayHeight,
                 OverlayFont = OverlayFonts.Resolve(copy.OverlayFont),
-                Activity = _pending > 0 ? "맵 정보 읽는 중" : _tracker.Activity,
+                Activity = _pending > 0 ? Ui.ReadingCourse : Ui.ActivityName(_tracker.Activity),
                 Pending = _pending > 0, Course = _tracker.Current is { } current ? CopyRun(current, now, false) : null,
                 RecentRuns = copy.Runs.TakeLast(12).Reverse().Select(r => CopyRun(r, now, false)).ToList(),
                 TotalClears = copy.Runs.Count(x => x.ClearedAt.HasValue),
@@ -149,10 +149,10 @@ public sealed class CourseTrackingService
     }
     public async Task StartAsync(ObsWebSocketClient obs, CourseConnectionSettings settings)
     {
-        if (settings.CaptureIntervalMs is < 100 or > 10000) throw new ArgumentException("캡처 간격은 0.1~10초로 입력하세요.");
+        if (settings.CaptureIntervalMs is < 100 or > 10000) throw new ArgumentException(Ui.InvalidInterval);
         await StopAsync();
         if (string.IsNullOrWhiteSpace(settings.ImagePath) && (!obs.Connected || string.IsNullOrWhiteSpace(settings.SourceName)))
-            throw new InvalidOperationException("OBS 연결 후 캡처보드 소스를 선택하세요.");
+            throw new InvalidOperationException(Ui.ChooseObs);
         var options = JsonSerializer.Deserialize<CourseConnectionSettings>(JsonSerializer.Serialize(settings))!;
         lock (_sync) _intervalMs = options.CaptureIntervalMs;
         _stop = new CancellationTokenSource();
@@ -163,7 +163,7 @@ public sealed class CourseTrackingService
             _tracking = true;
             _error = _textNotice = _clearOcrError = "";
             _source = options.ImagePath.Length > 0
-                ? "이미지 " + Path.GetFileName(options.ImagePath)
+                ? Ui.ImagePrefix + Path.GetFileName(options.ImagePath)
                 : options.SourceName;
         }
         _run = Task.Run(() => RunAsync(obs, options, token));
@@ -238,9 +238,9 @@ public sealed class CourseTrackingService
                 }
 
                 if (detected.Restart is { } restart && !events.Writer.TryWrite(new Observation(CourseSignal.HudRestart, restart)))
-                    throw new IOException("사망 판정이 늦어져 캡처를 중지했습니다. 설정에서 캡처 간격을 늘려 주세요.");
+                    throw new IOException(Ui.DeathLag);
                 if (detected.Map is { } map && !events.Writer.TryWrite(new Observation(CourseSignal.Unknown, at) { Map = map }))
-                    throw new IOException("지도를 읽는 데 시간이 걸려 캡처를 중지했습니다. 설정에서 캡처 간격을 늘려 주세요.");
+                    throw new IOException(Ui.MapLag);
                 if (detected.Playback || detected.HeldCard)
                 {
                     lock (_sync)
@@ -248,7 +248,7 @@ public sealed class CourseTrackingService
                         _lastFrameAt = at;
                         _processingMs = clock.Elapsed.TotalMilliseconds;
                         _confidence = detected.Detection.Score;
-                        _detected = detected.Playback ? "스위치 앨범" : "재도전 카드";
+                        _detected = detected.Playback ? Ui.Album : Ui.RetryCard;
                     }
                     if (detected.Playback)
                     {
@@ -323,7 +323,7 @@ public sealed class CourseTrackingService
                     }
                     startObservation = signal == CourseSignal.Start ? observation : null;
                     if (!events.Writer.TryWrite(observation))
-                        throw new IOException("화면 처리가 늦어져 캡처를 중지했습니다. 캡처 간격을 늘리거나 글자 인식 설정을 확인하세요.");
+                        throw new IOException(Ui.CaptureLag);
                     last = signal;
                 }
                 if ((at - lastSave).TotalSeconds >= 5) { lock (_sync) SaveLocked(); lastSave = at; }
@@ -414,7 +414,7 @@ public sealed class CourseTrackingService
                     if (text.TryWrite(new(run, observation.LatestFrame!)))
                         _pendingNames.Add(run);
                     else
-                        _textNotice = "맵 정보 확인이 늦어져 맵 코드만 기록했습니다.";
+                        _textNotice = Ui.NameTimeout;
                 }
             }
             if (scoreScreen)
@@ -455,7 +455,7 @@ public sealed class CourseTrackingService
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (OperationCanceledException)
             {
-                lock (_sync) _error = "맵 코드 인식 시간이 초과됐습니다. 다음 시작 화면에서 다시 확인합니다.";
+                lock (_sync) _error = Ui.CodeTimeout;
                 break;
             }
             catch (Exception ex)
@@ -474,7 +474,7 @@ public sealed class CourseTrackingService
         try
         {
             var lives = await _livesReader(frame, options, token);
-            lock (_sync) _clearOcrError = lives.HasValue ? "" : "목숨 수는 다음 화면에서 다시 확인합니다.";
+            lock (_sync) _clearOcrError = lives.HasValue ? "" : Ui.LivesRetry;
             return lives;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -505,8 +505,8 @@ public sealed class CourseTrackingService
                     _pendingNames.Remove(request.Run);
                     if (_tracker.Current == request.Run)
                         _textNotice = options.UseWizul
-                            ? "맵 코드는 기록했습니다. Wizul 연결과 글자 인식 설정을 확인하세요."
-                            : "맵 코드는 기록했습니다. 제목과 제작자 인식 설정을 확인하세요.";
+                            ? Ui.CheckWizul
+                            : Ui.CheckOcr;
                 }
                 continue;
             }
@@ -523,7 +523,7 @@ public sealed class CourseTrackingService
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // Keep the labels in memory for the next regular save.
-                    _textNotice = "맵 정보를 저장하지 못했습니다. 다음 저장 때 다시 시도합니다.";
+                    _textNotice = Ui.RetryDetails;
                 }
             }
         }
@@ -561,7 +561,7 @@ public sealed class CourseTrackingService
     {
         if (OverlayMetrics.Find(key)?.Animated != true ||
             direction is not ("left" or "right" or "up" or "down" or "fade" or "none"))
-            throw new ArgumentException("지원하지 않는 오버레이 또는 이동 방향입니다.");
+            throw new ArgumentException(Ui.BadDirection);
         lock (_sync)
         {
             var previous = _tracker.Data.OverlayDirections;
@@ -573,7 +573,7 @@ public sealed class CourseTrackingService
     public void SetOverlayFontPoints(string key, double points)
     {
         if (!key.StartsWith("course-", StringComparison.Ordinal) || !double.IsFinite(points) || points < 0 || points > 600)
-            throw new ArgumentException("글자 크기는 0(자동) 또는 1~600pt로 입력하세요.");
+            throw new ArgumentException(Ui.InvalidFont);
         lock (_sync)
         {
             var previous = _tracker.Data.OverlayFontPoints;
@@ -584,8 +584,8 @@ public sealed class CourseTrackingService
     internal static void ValidateLayout(List<CourseOverlayElement> items, int width, int height)
     {
         if (width is < 320 or > 7680 || height is < 180 or > 4320)
-            throw new ArgumentException("해상도는 320×180부터 7680×4320까지 설정할 수 있습니다.");
-        const string message = "요소는 화면 안에 최대 30개까지 배치하고 글자 크기는 1~600pt로 설정하세요.";
+            throw new ArgumentException(Ui.ResolutionRange);
+        var message = Ui.InvalidLayout;
         if (items.Count > 30) throw new ArgumentException(message);
         var ids = new HashSet<string>();
         foreach (var item in items)
@@ -652,19 +652,19 @@ public sealed class CourseTrackingService
             _signalFilter = new();
             _lastFrameAt = null; _processingMs = _confidence = 0;
             _error = _source = _clearOcrError = _textNotice = "";
-            _detected = "대기";
+            _detected = Ui.Waiting;
         }
     }
     public void CorrectCurrent(CourseInfo info)
     {
         lock (_sync)
         {
-            if (_tracking) throw new InvalidOperationException("캡처를 중지한 뒤 수정해 주세요.");
+            if (_tracking) throw new InvalidOperationException(Ui.StopToEdit);
             var current = _tracker.Current;
-            if (current is null) throw new InvalidOperationException("수정할 맵이 없습니다. 맵 시작 화면에서 코드를 먼저 읽어야 합니다.");
-            if (CourseVision.ParseCode(info.Code) != current.Code) throw new InvalidOperationException("맵 코드는 변경할 수 없습니다.");
+            if (current is null) throw new InvalidOperationException(Ui.ReadIdFirst);
+            if (CourseVision.ParseCode(info.Code) != current.Code) throw new InvalidOperationException(Ui.ImmutableId);
             if (string.IsNullOrWhiteSpace(info.Title) && string.IsNullOrWhiteSpace(info.Creator))
-                throw new InvalidOperationException("수정할 맵 제목이나 제작자 이름을 입력하세요.");
+                throw new InvalidOperationException(Ui.NeedDetails);
             var oldTitle = current.Title;
             var oldCreator = current.Creator;
             current.UpdateNames(info.Title, info.Creator);

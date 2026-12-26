@@ -1,6 +1,7 @@
 <UserControl x:Class="Smm2ChallengeTracker.App.EndlessGraph"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Smm2ChallengeTracker.App"
              Foreground="{StaticResource TextBrush}">
   <UserControl.Resources>
     <Style TargetType="DatePicker" BasedOn="{StaticResource Field}">
@@ -12,9 +13,9 @@
             <Border x:Name="PART_Root" Background="{TemplateBinding Background}" CornerRadius="4"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
               <DockPanel>
-                <Button x:Name="PART_Button" DockPanel.Dock="Right" ToolTip="달력 열기" Width="34"
+                <Button x:Name="PART_Button" DockPanel.Dock="Right" ToolTip="{x:Static app:Ui.OpenCalendar}" Width="34"
                         Margin="0" MinHeight="30" Padding="0" Background="Transparent"
-                        AutomationProperties.Name="달력 열기">
+                        AutomationProperties.Name="{x:Static app:Ui.OpenCalendar}">
                   <TextBlock Style="{StaticResource NavIcon}" Text="&#xE787;"/>
                 </Button>
                 <Popup x:Name="PART_Popup" PlacementTarget="{Binding ElementName=PART_Root}"
@@ -35,27 +36,27 @@
       <RowDefinition Height="Auto"/>
       <RowDefinition/>
     </Grid.RowDefinitions>
-    <TextBlock Text="어마챌 그래프" Style="{StaticResource PageTitle}" Margin="0,0,0,16"/>
+    <TextBlock Text="{x:Static app:Ui.EndlessGraph}" Style="{StaticResource PageTitle}" Margin="0,0,0,16"/>
     <WrapPanel Grid.Row="1" Margin="0,0,0,16">
       <ComboBox x:Name="RangeMode" SelectedIndex="0" SelectionChanged="ModeChanged"
-                Width="144" AutomationProperties.Name="조회 기준">
-        <ComboBoxItem Content="날짜"/>
-        <ComboBoxItem Content="클리어 구간"/>
+                Width="144" AutomationProperties.Name="{x:Static app:Ui.GroupBy}">
+        <ComboBoxItem Content="{x:Static app:Ui.Date}"/>
+        <ComboBoxItem Content="{x:Static app:Ui.ClearRange}"/>
       </ComboBox>
       <StackPanel x:Name="Dates" Orientation="Horizontal" Margin="12,0,0,0">
         <DatePicker x:Name="From" SelectedDateFormat="Short"
-                    ToolTip="시작일" AutomationProperties.Name="시작일"/>
+                    ToolTip="{x:Static app:Ui.StartDate}" AutomationProperties.Name="{x:Static app:Ui.StartDate}"/>
         <TextBlock Text="~" Margin="8,0" VerticalAlignment="Center"/>
         <DatePicker x:Name="Until" SelectedDateFormat="Short"
-                    ToolTip="종료일" AutomationProperties.Name="종료일"/>
+                    ToolTip="{x:Static app:Ui.EndDate}" AutomationProperties.Name="{x:Static app:Ui.EndDate}"/>
       </StackPanel>
       <StackPanel x:Name="Clears" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0">
-        <TextBox x:Name="Low" Text="0" Width="94" ToolTip="최소 클리어 수" AutomationProperties.Name="최소 클리어 수"/>
+        <TextBox x:Name="Low" Text="0" Width="94" ToolTip="{x:Static app:Ui.MinClears}" AutomationProperties.Name="{x:Static app:Ui.MinClears}"/>
         <TextBlock Text="~" Margin="8,0" VerticalAlignment="Center"/>
-        <TextBox x:Name="High" Width="94" ToolTip="최대 클리어 수를 비우면 끝까지 표시합니다."
-                 AutomationProperties.Name="최대 클리어 수"/>
+        <TextBox x:Name="High" Width="94" ToolTip="{x:Static app:Ui.MaxClearsHint}"
+                 AutomationProperties.Name="{x:Static app:Ui.MaxClears}"/>
       </StackPanel>
-      <Button Content="조회" Click="Apply" Style="{StaticResource PrimaryButton}" MinHeight="34" Margin="12,0,0,0"/>
+      <Button Content="{x:Static app:Ui.Show}" Click="Apply" Style="{StaticResource PrimaryButton}" MinHeight="34" Margin="12,0,0,0"/>
     </WrapPanel>
     <WrapPanel x:Name="Summary" Grid.Row="2" Margin="0,0,0,24"/>
     <Grid Grid.Row="3">
