@@ -2,7 +2,19 @@
 
 [한국어](README.md) | **English**
 
+[![Download for Windows x64](https://img.shields.io/badge/Download-Windows%20x64-166534?style=for-the-badge)](https://github.com/makris09/SMM2-Tracker/releases/latest)
+
 SMM2 Tracker is a Windows app that tracks play time and deaths for each Super Mario Maker 2 course. It also reads lives and total clears in Endless Challenge. You can show any combination of these stats in OBS with a single Browser source.
+
+## Download and run
+
+**The Windows x64 package is ready to run. No build or separate .NET installation is required.**
+
+1. In the [latest release](https://github.com/makris09/SMM2-Tracker/releases/latest), open **Assets** and download the file ending in `-Windows-x64.zip`. The `Source code (zip)` archive does not include the executable.
+2. Extract the entire ZIP to a folder you can write to.
+3. Run `Smm2ChallengeTracker.App.exe`. Keep `smm2-death-detector.dll` beside it. The tracker loads the DLL directly, so you can leave your OBS installation unchanged.
+
+Developers can [build from source](#build-for-windows-x64).
 
 ## Choose a language
 
@@ -12,11 +24,10 @@ To override the default, open **Settings → Language** (**설정 → 언어** i
 
 ## Before your first stream
 
-1. Keep `Smm2ChallengeTracker.App.exe` and `smm2-death-detector.dll` together in a writable folder. Run the EXE. The tracker loads the DLL directly. If you have the source code, [build the Windows app](#build-for-windows-x64) first.
-2. In OBS, open **Tools → WebSocket Server Settings** and enable the server. In the tracker's **Settings**, enter the server address and password, then click **Load sources**.
-3. Under **Game capture**, select the capture card's Video Capture Device. Use the full 16:9 game image. The tracker requests screenshots of this source from OBS. Chat and alerts on separate sources won't affect recognition. Anything already drawn over the game in the selected source can obscure the HUD or a fade to black.
-4. Open **Overlay → Edit layout**. Add the elements you want, such as **Endless clears**, then click **Apply to OBS**. Back on the Overlay page, click **Copy URL**. Add a Browser source in OBS on the same PC, paste the URL and set the width and height to the dimensions shown in the tracker.
-5. Go to **Dashboard → Start capture** before the course start screen appears. Check that the course ID appears and the timer starts. The tracker saves settings automatically.
+1. In OBS, open **Tools → WebSocket Server Settings** and enable the server. In the tracker's **Settings**, enter the server address and password, then click **Load sources**.
+2. Under **Game capture**, select the capture card's Video Capture Device. Use the full 16:9 game image. The tracker requests screenshots of this source from OBS. Chat and alerts on separate sources won't affect recognition. Anything already drawn over the game in the selected source can obscure the HUD or a fade to black.
+3. Open **Overlay → Edit layout**. Add the elements you want, such as **Endless clears**, then click **Apply to OBS**. Back on the Overlay page, click **Copy URL**. Add a Browser source in OBS on the same PC, paste the URL and set the width and height to the dimensions shown in the tracker.
+4. Go to **Dashboard → Start capture** before the course start screen appears. Check that the course ID appears and the timer starts. The tracker saves settings automatically.
 
 **Wizul lookup is on by default.** The tracker sends course and maker IDs to an unofficial online service. To disable online lookup, turn it off under **Settings → Course titles and makers** before starting capture. See [course recognition](#course-recognition) for details.
 
